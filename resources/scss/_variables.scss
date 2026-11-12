@@ -1,0 +1,103 @@
+// Bootstrap 5.3 overrides — design tokens taken from the LeadScope prototype (prototype/assets/css/variables.css)
+$primary: #2563EB;
+$secondary: #64748B;
+$success: #16A34A;
+$info: #0891B2;
+$warning: #D97706;
+$danger: #DC2626;
+$light: #F1F5F9;
+$dark: #111827;
+
+$body-bg: #F8FAFC;
+$body-color: #111827;
+$border-color: #E2E8F0;
+$text-muted: #64748B;
+$secondary-color: #64748B;
+
+$font-family-sans-serif: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+$font-size-base: .875rem; // 14px
+$font-size-sm: .8125rem;  // 13px
+$font-size-lg: 1rem;
+$headings-font-weight: 600;
+$h1-font-size: 1.625rem;
+$h2-font-size: 1.125rem;
+$h3-font-size: .9375rem;
+$h4-font-size: .875rem;
+$line-height-base: 1.5;
+
+$border-radius: .5rem;     // 8px
+$border-radius-sm: .375rem;
+$border-radius-lg: .75rem; // 12px
+$border-radius-pill: 999px;
+
+$box-shadow-sm: 0 1px 2px rgba(15, 23, 42, .04);
+$box-shadow: 0 4px 12px rgba(15, 23, 42, .08), 0 2px 4px rgba(15, 23, 42, .04);
+$box-shadow-lg: 0 12px 32px rgba(15, 23, 42, .12), 0 4px 8px rgba(15, 23, 42, .05);
+
+$input-btn-padding-y: .4rem;
+$input-btn-padding-x: .875rem;
+$input-btn-font-size: $font-size-sm;
+$input-btn-padding-y-sm: .25rem;
+$input-btn-padding-x-sm: .625rem;
+$input-btn-font-size-sm: .75rem;
+$input-btn-focus-width: 3px;
+$input-btn-focus-color-opacity: .18;
+$btn-font-weight: 500;
+$input-border-color: $border-color;
+$input-placeholder-color: #94A3B8;
+$form-label-font-size: .75rem;
+$form-label-font-weight: 500;
+$form-label-color: #64748B;
+
+$card-border-color: $border-color;
+$card-border-radius: $border-radius-lg;
+$card-cap-bg: #FFFFFF;
+$card-cap-padding-y: 1rem;
+$card-cap-padding-x: 1.25rem;
+$card-spacer-y: 1.25rem;
+$card-spacer-x: 1.25rem;
+$card-box-shadow: $box-shadow-sm;
+
+$table-cell-padding-y: .75rem;
+$table-cell-padding-x: 1rem;
+$table-cell-padding-y-sm: .5rem;
+$table-cell-padding-x-sm: .75rem;
+$table-border-color: $border-color;
+$table-hover-bg: #FAFBFD;
+$table-th-font-weight: 600;
+
+$badge-font-size: .6875rem;
+$badge-font-weight: 500;
+$badge-padding-y: .3em;
+$badge-padding-x: .65em;
+$badge-border-radius: $border-radius-pill;
+
+$nav-tabs-border-color: $border-color;
+$nav-link-font-size: $font-size-sm;
+$nav-link-font-weight: 500;
+
+$dropdown-border-color: $border-color;
+$dropdown-font-size: $font-size-sm;
+$dropdown-box-shadow: $box-shadow-lg;
+$dropdown-link-hover-bg: #F1F5F9;
+
+$modal-content-border-radius: $border-radius-lg;
+$modal-header-border-width: 0;
+$modal-footer-bg: #F8FAFC;
+$modal-backdrop-opacity: .45;
+
+$toast-max-width: 360px;
+$progress-height: 6px;
+$progress-bg: #F1F5F9;
+$progress-border-radius: $border-radius-pill;
+$link-decoration: none;
+$link-hover-decoration: underline;
+
+// Surfaces are white on the slate page background (Bootstrap defaults them to body-bg)
+$card-bg: #FFFFFF;
+$input-bg: #FFFFFF;
+$dropdown-bg: #FFFFFF;
+$modal-content-bg: #FFFFFF;
+$list-group-bg: #FFFFFF;
+$popover-bg: #FFFFFF;
+$toast-background-color: #FFFFFF;

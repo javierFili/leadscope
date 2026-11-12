@@ -1,0 +1,30 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Modules\AIAnalysis\Application\Services\DefinitionRegistry;
+use App\Modules\Outreach\Database\Seeders\EmailTemplateSeeder;
+use App\Modules\Scoring\Application\ScoreProfileRepository;
+use Illuminate\Database\Seeder;
+
+/**
+ * Seeds REFERENCE DATA only (templates, scoring profiles, prompt versions).
+ * No fictitious companies are created: leads come from real providers.
+ * Create the first administrator with: php artisan users:create-admin you@example.com
+ */
+class DatabaseSeeder extends Seeder
+{
+    public function run(): void
+    {
+        $this->call(EmailTemplateSeeder::class);
+
+        $profiles = app(ScoreProfileRepository::class);
+        $profiles->get('website');
+        $profiles->get('opportunity');
+
+        $registry = app(DefinitionRegistry::class);
+        foreach ($registry->all() as $definition) {
+            $registry->register($definition);
+        }
+    }
+}

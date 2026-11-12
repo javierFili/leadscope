@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Modules\Discovery\Domain\DTOs;
+
+/** Provider-independent search criteria (sector, location and limits are all configurable). */
+final class DiscoveryCriteria
+{
+    /** @param array<string, mixed> $filters min_rating, only_with_website, exclude_closed */
+    public function __construct(
+        public readonly string $country,
+        public readonly string $city,
+        public readonly ?string $area = null,
+        public readonly ?string $category = null,
+        public readonly ?string $query = null,
+        public readonly ?int $radiusMeters = null,
+        public readonly ?float $latitude = null,
+        public readonly ?float $longitude = null,
+        public readonly int $maxResults = 20,
+        public readonly string $language = 'it',
+        public readonly string $mode = 'text',
+        public readonly array $filters = [],
+    ) {}
+
+    /** @param array<string, mixed> $data */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            country: strtoupper((string) $data['country']),
+            city: (string) $data['city'],
+            area: $data['area'] ?? null,
+            category: $data['category'] ?? null,
+            query: $data['query'] ?? null,
+            radiusMeters: isset($data['radius_meters']) ? (int) $data['radius_meters'] : null,
+            latitude: isset($data['latitude']) ? (float) $data['latitude'] : null,
+            longitude: isset($data['longitude']) ? (float) $data['longitude'] : null,
+            maxResults: (int) ($data['max_results'] ?? 20),
+            language: (string) ($data['language'] ?? 'it'),
+            mode: (string) ($data['mode'] ?? 'text'),
+            filters: (array) ($data['filters'] ?? []),
+        );
+    }
+
+    public function toArray(): array
+    {
+        return [
+            'country' => $this->country, 'city' => $this->city, 'area' => $this->area, 'category' => $this->category,
+            'query' => $this->query, 'radius_meters' => $this->radiusMeters, 'latitude' => $this->latitude,
+            'longitude' => $this->longitude, 'max_results' => $this->maxResults, 'language' => $this->language,
+            'mode' => $this->mode, 'filters' => $this->filters,
+        ];
+    }
+
+    public function label(): string
+    {
+        $what = $this->query ?: __($this->category ? (config("discovery.categories.{$this->category}") ?? $this->category) : 'Businesses');
+
+        return __(':what in :where', ['what' => $what, 'where' => implode(', ', array_filter([$this->area, $this->city, $this->country]))]);
+    }
+}
