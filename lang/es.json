@@ -2025,5 +2025,9 @@
     "No assessment to derive services from": "No hay evaluaciones de las que derivar servicios",
     "Runs automatically when the Website Analysis finishes.": "Se ejecuta automáticamente cuando termina el análisis web.",
     "A recent Website Analysis is still valid.": "Todavía es válido un análisis web reciente.",
-    "A valid previous result exists.": "Existe un resultado anterior válido."
+    "A valid previous result exists.": "Existe un resultado anterior válido.",
+    "VAT": "P. IVA",
+    "No VAT number recorded": "Sin Partita IVA registrada",
+    "Found on :url": "Encontrada en :url",
+    "VAT number found on the website of “:name”": "Partita IVA encontrada en la web de «:name»"
 }

@@ -3,7 +3,7 @@ import { computed, onMounted, provide, reactive, ref } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import {
     ArrowLeft, ScanSearch, FileText, Mail, Pencil, Star, Utensils, MapPin, Globe, Phone, RefreshCw, MonitorSmartphone, Target,
-    LayoutGrid, Lightbulb, Building2, History, ChevronDown, Archive, Sparkles, Database, ShieldCheck, Wrench, PlayCircle, FileChartColumn,
+    LayoutGrid, Lightbulb, Building2, History, ChevronDown, Archive, Sparkles, Database, ShieldCheck, Receipt, Wrench, PlayCircle, FileChartColumn,
 } from 'lucide-vue-next';
 import CompanyLogo from '@/Components/CompanyLogo.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
@@ -118,6 +118,8 @@ const hasAnalysis = computed(() => state.analyses.some((a) => ['completed', 'par
           <span v-else class="text-3"><Globe />{{ $t('No website') }}</span>
           <span><Phone />{{ company.phone || '—' }}</span>
           <span><Mail />{{ company.email || $t('No email recorded') }}</span>
+          <span v-if="company.vat_number" :title="company.vat_source_reference ? $t('Found on :url', { url: company.vat_source_reference }) : null"><Receipt />{{ $t('VAT') }} IT{{ company.vat_number }}</span>
+          <span v-else class="text-3"><Receipt />{{ $t('No VAT number recorded') }}</span>
         </div>
         <div class="profile-sources">
           <span class="fs-xs text-2">{{ $t('Sources:') }}</span>

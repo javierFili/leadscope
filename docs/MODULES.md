@@ -69,7 +69,14 @@ Add a provider: implement both interfaces and add it to `config/discovery.php` �
 Chain on the `analysis` queue: `PrepareWebsiteAnalysisJob` → `RunPageSpeedStrategyJob(mobile)` → `RunPageSpeedStrategyJob(desktop)` → `FinalizeWebsiteAnalysisJob`.
 - **SSRF protection** (`UrlSafetyValidator`, `SafeHttpFetcher`): http/https only, ports 80/443, no credentials, internal hostnames rejected, every resolved IP must be public
   (private, reserved, loopback, link-local, CGNAT, multicast, IPv6 ULA/link-local, IPv4-mapped IPv6), manual redirects (max 4) re-validated at each hop,
-  DNS pinning with `CURLOPT_RESOLVE` against DNS rebinding, 1.5 MB body limit, timeouts. Only the homepage is fetched; links/assets are never followed.
+  DNS pinning with `CURLOPT_RESOLVE` against DNS rebinding, 1.5 MB body limit, timeouts. The homepage is fetched; assets are never downloaded.
+- `ContactDetailsExtractor`: business details published on the site — **Partita IVA** (label `P.IVA`/`Partita IVA`/`VAT`, `IT` + 11 digits or JSON-LD `vatID`/`taxID`,
+  kept only with a valid check digit; on several numbers the most repeated wins, so an agency's number in the credits is ignored) and **e-mails**
+  (`mailto:`, JSON-LD, Cloudflare-protected, `[at]`/`[dot]` obfuscation; addresses seen only in text must be on the site's domain or a free-mail provider;
+  placeholders, `noreply` and PEC addresses are discarded; max 3, own domain first). If the homepage lacks what the company is missing, at most **two
+  same-site pages** (contacts first, then legal/privacy) are fetched with the same SSRF-safe fetcher. Stored by `CompanyService::recordWebsiteDetails`
+  only where nothing is recorded: VAT in `companies.vat_number` (+ `vat_source`, `vat_source_reference`, `vat_found_at`), e-mails as contacts with
+  source `website` and the page URL — only if the company has **no** e-mail. A found address is *Contact Found* for Compliance, never eligibility.
 - `HomepageInspector`: HTTPS/HSTS/security headers, title & meta description (untrusted text), viewport, tel:/mailto:/forms/contact/booking links.
 - `PageSpeedNormalizer`: Lighthouse category scores, **lab** metrics (LCP, FCP, CLS, TBT, Speed Index, TTFB, TTI) and **field** CrUX metrics (LCP, INP, CLS, FCP, TTFB, p75) stored separately; missing metrics are never invented.
 - `FindingRulesEngine`: deterministic findings with severity, evidence (measured value) and `source_metric`.

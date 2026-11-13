@@ -17,7 +17,7 @@ class PrepareWebsiteAnalysisJob implements ShouldQueue
 
     public int $tries = 2;
 
-    public int $timeout = 60;
+    public int $timeout = 90; // homepage + up to two contact/legal pages
 
     public function __construct(public readonly int $analysisId) {}
 

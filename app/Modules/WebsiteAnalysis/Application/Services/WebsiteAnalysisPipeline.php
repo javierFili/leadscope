@@ -8,13 +8,16 @@ use App\Modules\Core\Domain\Exceptions\BusinessRuleException;
 use App\Modules\Core\Domain\Models\TrackedProcess;
 use App\Modules\Integrations\Infrastructure\PageSpeed\PageSpeedClient;
 use App\Modules\Leads\Application\Services\CompanyService;
+use App\Modules\Leads\Domain\Enums\ContactType;
 use App\Modules\WebsiteAnalysis\Application\Security\SafeHttpFetcher;
+use App\Modules\WebsiteAnalysis\Domain\DTOs\FetchedPage;
 use App\Modules\WebsiteAnalysis\Domain\Enums\AnalysisStatus;
 use App\Modules\WebsiteAnalysis\Domain\Models\WebsiteAnalysis;
 use App\Modules\WebsiteAnalysis\Domain\Models\WebsiteAnalysisRun;
 use App\Modules\WebsiteAnalysis\Events\WebsiteAnalysisCompleted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /** The steps executed by the analysis jobs. Each step is idempotent. */
 class WebsiteAnalysisPipeline
@@ -22,6 +25,7 @@ class WebsiteAnalysisPipeline
     public function __construct(
         private readonly SafeHttpFetcher $fetcher,
         private readonly HomepageInspector $inspector,
+        private readonly ContactDetailsExtractor $details,
         private readonly PageSpeedClient $pagespeed,
         private readonly PageSpeedNormalizer $normalizer,
         private readonly AnalysisEvidenceBuilder $evidence,
@@ -49,9 +53,55 @@ class WebsiteAnalysisPipeline
         }
 
         $analysis->update(['final_url' => $page->finalUrl, 'homepage_signals' => $this->inspector->inspect($page)]);
+        $this->collectBusinessDetails($analysis, $page);
         $this->tracker->advance($process, 1);
 
         return true;
+    }
+
+    /**
+     * Step 3b: VAT number and e-mails published on the site, stored only where the company has none.
+     * If the homepage does not show them, at most two same-site pages (contacts, legal notes) are
+     * read with the same SSRF-safe fetcher. Never blocks the analysis.
+     */
+    private function collectBusinessDetails(WebsiteAnalysis $analysis, FetchedPage $homepage): void
+    {
+        try {
+            $company = $analysis->company;
+            $needVat = $company->vat_number === null || $company->vat_number === '';
+            $needEmail = ! $company->contacts()->where('type', ContactType::Email)->exists();
+            if (! $needVat && ! $needEmail) {
+                return;
+            }
+
+            $vat = $vatUrl = $emailsUrl = null;
+            $emails = [];
+            $found = $this->details->extract($homepage);
+            $candidates = $found['candidate_pages'];
+            $page = $homepage;
+            for ($i = 0; ; $i++) {
+                if ($vat === null && $found['vat_number'] !== null) {
+                    [$vat, $vatUrl] = [$found['vat_number'], $page->finalUrl];
+                }
+                if ($emails === [] && $found['emails'] !== []) {
+                    [$emails, $emailsUrl] = [$found['emails'], $page->finalUrl];
+                }
+                if (((! $needVat || $vat !== null) && (! $needEmail || $emails !== [])) || ! isset($candidates[$i])) {
+                    break;
+                }
+                try {
+                    $page = $this->fetcher->fetch($candidates[$i], 8);
+                    $found = $this->details->extract($page);
+                } catch (Throwable) {
+                    $found = ['emails' => [], 'vat_number' => null];
+                }
+            }
+
+            $added = $this->companies->recordWebsiteDetails($company, $needVat ? $vat : null, $vatUrl, $needEmail ? $emails : [], $emailsUrl);
+            Log::channel('analysis')->info('analysis.business_details', ['analysis' => $analysis->uuid, 'vat_added' => $added['vat_number'], 'emails_added' => $added['emails'], 'pages_read' => $i + 1]);
+        } catch (Throwable $e) {
+            Log::channel('analysis')->warning('analysis.business_details_failed', ['analysis' => $analysis->uuid, 'error' => $e->getMessage()]);
+        }
     }
 
     /** Steps 4-8 for one strategy (PageSpeed call, normalization, persistence). */

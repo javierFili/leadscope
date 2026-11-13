@@ -214,6 +214,41 @@ class CompanyService
         ], fn ($v) => $v !== null))->save();
     }
 
+    /**
+     * Stores details published on the company's own website, only where nothing is recorded yet:
+     * a VAT number never overwrites an existing one and e-mails are added only when the company has
+     * no e-mail at all (e.g. Google Places does not provide one). Provenance is the page URL.
+     *
+     * @param  list<string>  $emails
+     * @return array{vat_number: bool, emails: int}
+     */
+    public function recordWebsiteDetails(Company $company, ?string $vatNumber, ?string $vatUrl, array $emails, ?string $emailsUrl): array
+    {
+        $added = ['vat_number' => false, 'emails' => 0];
+        if ($vatNumber !== null && ($company->vat_number === null || $company->vat_number === '')) {
+            $company->forceFill([
+                'vat_number' => $vatNumber,
+                'vat_source' => 'website',
+                'vat_source_reference' => $vatUrl ? mb_substr($vatUrl, 0, 500) : null,
+                'vat_found_at' => now(),
+            ])->save();
+            $added['vat_number'] = true;
+            $this->activity->log('Leads', 'company.vat_found', 'VAT number found on the website of “:name”', 'company', $company->id, $company->id, replace: ['name' => $company->name]);
+        }
+        if ($emails !== [] && ! $company->contacts()->where('type', ContactType::Email)->exists()) {
+            foreach ($emails as $email) {
+                try {
+                    $this->addContact($company, ContactType::Email, $email, 'website', $emailsUrl ? mb_substr($emailsUrl, 0, 500) : null, 'Website');
+                    $added['emails']++;
+                } catch (BusinessRuleException) {
+                    // Already registered: nothing to add.
+                }
+            }
+        }
+
+        return $added;
+    }
+
     public function markAnalyzed(Company $company): void
     {
         $company->forceFill(['last_analyzed_at' => now()])->save();

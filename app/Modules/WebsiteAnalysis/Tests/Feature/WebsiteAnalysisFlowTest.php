@@ -4,6 +4,7 @@ namespace App\Modules\WebsiteAnalysis\Tests\Feature;
 
 use App\Modules\Core\Domain\Enums\Role;
 use App\Modules\Core\Domain\Models\TrackedProcess;
+use App\Modules\Leads\Domain\Enums\ContactType;
 use App\Modules\Leads\Domain\Models\Company;
 use App\Modules\WebsiteAnalysis\Application\Security\SafeHttpFetcher;
 use App\Modules\WebsiteAnalysis\Application\Services\HomepageInspector;
@@ -182,5 +183,68 @@ class WebsiteAnalysisFlowTest extends TestCase
         $this->assertEquals(48, $rows['mobile · performance score']['delta']);
         $this->assertSame('better', $rows['mobile · lab · LCP']['trend']);
         $this->get("/website-analyses/compare/{$first}/{$second}")->assertOk();
+    }
+
+    private function fakeSite(string $homepage, array $pages = []): void
+    {
+        $fakes = [
+            'www.googleapis.com/pagespeedonline/*' => Http::response(self::psiResponse()),
+        ];
+        foreach ($pages as $path => $html) {
+            $fakes["www.trattoria.example/{$path}*"] = Http::response($html, 200, ['Content-Type' => 'text/html']);
+        }
+        Http::fake($fakes + ['www.trattoria.example*' => Http::response($homepage, 200, ['Content-Type' => 'text/html'])]);
+    }
+
+    public function test_vat_number_and_email_are_read_from_the_contact_page_when_missing(): void
+    {
+        Event::fake([WebsiteAnalysisCompleted::class]);
+        $this->actingAsRole(Role::Analyst);
+        $company = $this->company();
+        $this->fakeSite(
+            '<html><body><h1>Trattoria</h1><a href="/contatti">Contatti</a></body></html>',
+            ['contatti' => '<html><body><a href="mailto:info@trattoria.example">Scrivici</a><footer>Trattoria Srl - P.IVA 01234567897</footer></body></html>'],
+        );
+
+        $this->postJson("/api/v1/companies/{$company->uuid}/website-analyses")->assertStatus(202);
+
+        $company->refresh();
+        $this->assertSame('01234567897', $company->vat_number);
+        $this->assertSame(['website', 'https://www.trattoria.example/contatti'], [$company->vat_source, $company->vat_source_reference]);
+        $this->assertNotNull($company->vat_found_at);
+        $this->assertSame('info@trattoria.example', $company->email);
+        $contact = $company->contacts()->where('type', ContactType::Email)->sole();
+        $this->assertSame(['website', 'https://www.trattoria.example/contatti', true], [$contact->source, $contact->source_reference, $contact->is_primary]);
+        $this->assertNull($contact->verified_at); // found, not verified: Compliance still decides eligibility
+        $this->getJson("/api/v1/companies/{$company->uuid}")->assertOk()->assertJsonPath('data.vat_number', '01234567897');
+    }
+
+    public function test_existing_vat_number_and_email_are_never_overwritten(): void
+    {
+        Event::fake([WebsiteAnalysisCompleted::class]); // assessments triggered afterwards read other pages
+        $this->actingAsRole(Role::Analyst);
+        $company = $this->company(['vat_number' => '12345678903', 'vat_source' => 'manual']);
+        $company->contacts()->create(['type' => ContactType::Email, 'value' => 'owner@gmail.com', 'normalized_value' => 'owner@gmail.com', 'source' => 'google_places', 'is_primary' => true]);
+        $this->fakeSite('<html><body><a href="mailto:info@trattoria.example">x</a><a href="/contatti">Contatti</a> P.IVA 01234567897</body></html>');
+
+        $this->postJson("/api/v1/companies/{$company->uuid}/website-analyses")->assertStatus(202);
+
+        $company->refresh();
+        $this->assertSame(['12345678903', 'manual'], [$company->vat_number, $company->vat_source]);
+        $this->assertSame(['owner@gmail.com'], $company->contacts()->pluck('normalized_value')->all());
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/contatti'));
+    }
+
+    public function test_site_without_details_leaves_them_missing(): void
+    {
+        $this->actingAsRole(Role::Analyst);
+        $company = $this->company();
+        $this->fakeSite(self::homepageHtml());
+
+        $uuid = $this->postJson("/api/v1/companies/{$company->uuid}/website-analyses")->assertStatus(202)->json('data.uuid');
+
+        $this->assertSame('completed', WebsiteAnalysis::where('uuid', $uuid)->value('status')->value);
+        $this->assertNull($company->fresh()->vat_number);
+        $this->assertSame(0, $company->contacts()->count());
     }
 }
