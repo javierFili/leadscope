@@ -43,6 +43,7 @@ class EmailWorkflowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['compliance.require_legal_basis' => true]);
         Storage::fake('local');
         $this->seed(EmailTemplateSeeder::class);
         $this->analyst = $this->userWithRole(Role::Analyst, ['name' => 'Ana Lyst']);
@@ -140,6 +141,30 @@ class EmailWorkflowTest extends TestCase
         $this->assertSame(0, EmailDelivery::count());
     }
 
+    public function test_without_legal_basis_requirement_approval_is_enough_to_send(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        Mail::fake();
+        $draft = $this->openDraft();
+        $this->approve($draft);
+        $this->assertSame('eligible_for_sending', $draft->fresh()->status->value);
+
+        $this->actingAs($this->admin)->postJson("/api/v1/email-drafts/{$draft->uuid}/send")->assertStatus(202);
+        Mail::assertSent(OutreachMail::class, fn (OutreachMail $m) => $m->hasTo('info@damario.example'));
+        $this->assertSame('sent', $draft->fresh()->status->value);
+    }
+
+    public function test_without_legal_basis_requirement_opt_out_still_blocks(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        $draft = $this->openDraft();
+        app(ComplianceService::class)->recordOptOut('info@damario.example', 'Phone call');
+        $this->approve($draft);
+        $this->assertSame('opted_out', $draft->fresh()->status->value);
+        $this->actingAs($this->admin)->postJson("/api/v1/email-drafts/{$draft->uuid}/send")->assertUnprocessable();
+        $this->assertSame(0, EmailDelivery::count());
+    }
+
     public function test_full_send_with_attachment_signature_and_unsubscribe(): void
     {
         Mail::fake();
@@ -163,12 +188,22 @@ class EmailWorkflowTest extends TestCase
                 && $mail->hasSubject('Trattoria Da Mario: alcune osservazioni sul vostro sito web')
                 && str_contains($html, 'Giulia Bianchi<br')
                 && str_contains($html, '/unsubscribe?')
+                && str_contains($html, 'Il team Solutiontec')
+                && str_contains($html, 'mailto:info@solutiontec.it')
+                && str_contains($html, 'tel:+390645665857')
+                && str_contains($html, '06 456 658 57')
+                && $mail->hasBcc('info@solutiontec.it')
                 && count($mail->attachments()) === 1
                 && $mail->version->version === $draft->fresh()->current_version;
         });
         Mail::assertSentCount(1);
         $delivery = EmailDelivery::first();
         $this->assertSame(['sent', 1], [$delivery->status, $delivery->attempts]);
+        $this->assertSame(['info@solutiontec.it'], $delivery->bcc); // internal copy recorded on the delivery
+        // The lead now appears in the "Email sent" tab.
+        $this->assertNotNull($this->company->fresh()->last_email_sent_at);
+        $this->getJson('/api/v1/companies?preset=emailed')->assertJsonCount(1, 'data')->assertJsonPath('data.0.uuid', $this->company->uuid);
+        $this->get('/leads/emailed')->assertOk()->assertInertia(fn ($p) => $p->where('preset', 'emailed')->where('presetCounts.emailed', 1));
         $this->assertSame('sent', $draft->fresh()->status->value);
         $this->assertSame(['queued', 'sending', 'sent'], $delivery->events()->pluck('event')->all());
 

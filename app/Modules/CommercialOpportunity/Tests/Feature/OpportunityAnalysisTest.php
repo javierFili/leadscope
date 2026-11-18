@@ -168,9 +168,12 @@ class OpportunityAnalysisTest extends TestCase
         $r->assertJsonPath('data.latest.classification', OpportunityAnalysis::where('company_id', $company->id)->where('is_latest', true)->value('classification'))
             ->assertJsonCount(5, 'data.latest.breakdown')->assertJsonPath('data.processing', false);
         $this->assertNotEmpty($r->json('data.latest.signals.0.evidence'));
-        // Compliance stays separate: an e-mail on file is NOT eligible without a documented legal basis.
+        // Compliance stays separate. Default: no legal basis required, so an e-mail on file is eligible.
         $this->assertSame('info@trattoria.example', $r->json('data.compliance.email'));
-        $this->assertFalse($r->json('data.compliance.eligible'));
+        $this->assertTrue($r->json('data.compliance.eligible'));
+        // Strict mode: NOT eligible without a documented legal basis.
+        config(['compliance.require_legal_basis' => true]);
+        $this->assertFalse($this->getJson("/api/v1/companies/{$company->uuid}/opportunities")->json('data.compliance.eligible'));
 
         $list = $this->getJson('/api/v1/opportunities?sort=score&direction=desc')->assertOk()->json('data');
         $this->assertCount(2, $list);

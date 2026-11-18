@@ -13,10 +13,11 @@ use App\Modules\Compliance\Domain\Models\SuppressionEntry;
 use App\Modules\Core\Support\TextNormalizer;
 
 /**
- * Decides whether a commercial communication may be sent (GDPR + art. 130
- * Codice Privacy). Finding or verifying an address NEVER makes it eligible:
- * a documented legal basis is required (consent, or a basis approved in a
- * legal review). Opt-outs and suppressions always win.
+ * Decides whether a commercial communication may be sent. Opt-outs and
+ * suppressions always win. When `email.require_legal_basis` is enabled
+ * (GDPR + art. 130 Codice Privacy) finding or verifying an address never makes
+ * it eligible: a documented legal basis is required (consent, or a basis
+ * approved in a legal review). When disabled (default) no basis is required.
  */
 class CommunicationEligibilityService implements CommunicationEligibilityInterface
 {
@@ -45,6 +46,11 @@ class CommunicationEligibilityService implements CommunicationEligibilityInterfa
         $add('not_suppressed', 'Not in suppression list', ! $suppressed, $suppressed?->reason);
         if ($suppressed) {
             return new EligibilityResult(EligibilityStatus::Suppressed, $checks, ['Address or domain is in the suppression list.']);
+        }
+
+        // Legal-basis requirement disabled (Settings › Email): opt-outs and suppressions above still apply.
+        if (! (bool) settings('email.require_legal_basis', config('compliance.require_legal_basis'))) {
+            return new EligibilityResult(EligibilityStatus::Eligible, $checks, [], 'not_required');
         }
 
         $found = $c->contactSource !== null && $c->contactSource !== '';

@@ -10,6 +10,7 @@ const props = defineProps({
     to: { type: String, default: '' },
     cc: { type: Array, default: () => [] },
     sender: { type: Object, default: () => ({}) },
+    branding: { type: Object, default: () => ({}) },
     variables: { type: Object, default: () => ({}) },
     attachments: { type: Array, default: () => [] },
     device: { type: String, default: 'desktop' },
@@ -34,7 +35,19 @@ const subjectText = computed(() => props.subject.replace(/\{\{\s*([a-z_]+)\s*\}\
             <span class="mail-date fs-xs text-2">{{ $t('now') }}</span>
           </div>
         </div>
-        <div class="mail-body" data-test="preview-body" v-html="html" />
+        <div class="mail-branded" :style="{ '--brand': branding.color || '#1E3A4C', '--accent': branding.accent || '#8CC63F' }">
+          <div class="mail-brand-bar" />
+          <div class="mail-brand-head">
+            <img v-if="branding.logo_url" :src="branding.logo_url" :alt="branding.company" class="mail-logo">
+            <span class="mail-wordmark">{{ branding.company || sender.company }}</span>
+          </div>
+          <div class="mail-body" data-test="preview-body" v-html="html" />
+          <div v-if="branding.team || branding.email || branding.phone" class="mail-contact" data-test="preview-contact">
+            <strong v-if="branding.team">{{ branding.team }}</strong>
+            <div><a v-if="branding.email" :href="`mailto:${branding.email}`">{{ branding.email }}</a><span v-if="branding.email && branding.phone" class="sep"> · </span><span v-if="branding.phone">{{ branding.phone }}</span></div>
+            <div v-if="branding.website"><a :href="/^https?:\/\//i.test(branding.website) ? branding.website : `https://${branding.website}`" target="_blank" rel="noopener">{{ branding.website.replace(/^https?:\/\//i, '') }}</a></div>
+          </div>
+        </div>
         <div v-if="attachments.length" class="mail-attach d-flex flex-wrap gap-2">
           <div v-for="a in attachments" :key="a.id" class="attach"><FileText /><div><strong>{{ a.filename }}</strong><small>PDF · {{ fmtBytes(a.size) }}</small></div></div>
         </div>
@@ -43,3 +56,15 @@ const subjectText = computed(() => props.subject.replace(/\{\{\s*([a-z_]+)\s*\}\
     </div>
   </div>
 </template>
+
+<style scoped>
+.mail-branded { margin: 12px 16px 16px; border: 1px solid var(--bs-border-color, #E2E8F0); border-radius: 10px; overflow: hidden; background: #fff; color: #1F2937; }
+.mail-brand-bar { height: 5px; background: var(--accent); }
+.mail-brand-head { padding: 16px 24px 12px; border-bottom: 1px solid #EEF2F6; display: flex; align-items: center; gap: 12px; }
+.mail-logo { height: 40px; width: 40px; display: block; }
+.mail-wordmark { font-size: 20px; font-weight: 700; color: var(--brand); letter-spacing: -0.3px; }
+.mail-contact { margin: 4px 24px 22px; padding-left: 12px; border-left: 3px solid var(--accent); font-size: 13px; line-height: 1.6; color: #334155; }
+.mail-contact strong { color: #0F172A; }
+.mail-contact a { color: var(--brand); text-decoration: none; }
+.mail-contact .sep { color: #94A3B8; }
+</style>

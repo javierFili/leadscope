@@ -12,7 +12,8 @@ import { t } from '@/i18n';
 const props = defineProps({ values: Object, options: Object, secrets: Object, mail: Object });
 useBreadcrumbs(() => [{ label: t('System') }, { label: t('Settings') }]);
 const SECTIONS = [['general', 'General', Settings], ['discovery', 'Discovery', Radar], ['ai', 'AI', Cpu], ['website_analysis', 'Website Analysis', ScanSearch], ['email', 'Email', Mail], ['scoring', 'Scoring', Gauge]];
-const section = ref('general');
+const initialSection = new URLSearchParams(window.location.search).get('section'); // deep links, e.g. ?section=...
+const section = ref(SECTIONS.some(([k]) => k === initialSection) ? initialSection : 'general');
 const forms = Object.fromEntries(Object.entries(props.values).map(([g, v]) => [g, useForm({ ...v })]));
 function save(group) { forms[group].patch(`/settings/${group}`, { preserveScroll: true }); }
 
@@ -107,9 +108,19 @@ const err = (g, k) => forms[g].errors[k];
           <div class="col-md-4"><label class="form-label">{{ $t('Sender name') }}</label><input v-model="forms.email.sender_name" class="form-control"></div>
           <div class="col-md-4"><label class="form-label">{{ $t('Sender company') }}</label><input v-model="forms.email.sender_company" class="form-control"></div>
           <div class="col-md-4"><label class="form-label">{{ $t('Reply-to') }}</label><input v-model="forms.email.reply_to" type="email" class="form-control" :class="{ 'is-invalid': err('email', 'reply_to') }"><div class="invalid-feedback">{{ err('email', 'reply_to') }}</div></div>
+          <div class="col-12"><h6 class="mb-0 mt-2">{{ $t('Email design and contact footer') }}</h6><div class="fs-2xs text-2">{{ $t('Shown at the end of every email sent. The logo is read from public/solutiontecicon.png and shown next to the company name.') }}</div></div>
+          <div class="col-md-4"><label class="form-label">{{ $t('Footer: team') }}</label><input v-model="forms.email.footer_team" class="form-control" :class="{ 'is-invalid': err('email', 'footer_team') }" placeholder="Il team Solutiontec"><div class="invalid-feedback">{{ err('email', 'footer_team') }}</div></div>
+          <div class="col-md-4"><label class="form-label">{{ $t('Footer: email') }}</label><input v-model="forms.email.footer_email" type="email" class="form-control" :class="{ 'is-invalid': err('email', 'footer_email') }"><div class="invalid-feedback">{{ err('email', 'footer_email') }}</div></div>
+          <div class="col-md-4"><label class="form-label">{{ $t('Footer: phone') }}</label><input v-model="forms.email.footer_phone" class="form-control" :class="{ 'is-invalid': err('email', 'footer_phone') }"><div class="invalid-feedback">{{ err('email', 'footer_phone') }}</div></div>
+          <div class="col-md-6"><label class="form-label">{{ $t('Footer: website (optional)') }}</label><input v-model="forms.email.footer_website" class="form-control" :class="{ 'is-invalid': err('email', 'footer_website') }" placeholder="www.solutiontec.it"><div class="invalid-feedback">{{ err('email', 'footer_website') }}</div></div>
+          <div class="col-md-3"><label class="form-label">{{ $t('Brand colour') }}</label><div class="d-flex gap-2"><input v-model="forms.email.brand_color" type="color" class="form-control form-control-color"><input v-model="forms.email.brand_color" class="form-control" :class="{ 'is-invalid': err('email', 'brand_color') }" maxlength="7"></div><div class="invalid-feedback d-block">{{ err('email', 'brand_color') }}</div></div>
+          <div class="col-md-3"><label class="form-label">{{ $t('Accent colour') }}</label><div class="d-flex gap-2"><input v-model="forms.email.accent_color" type="color" class="form-control form-control-color"><input v-model="forms.email.accent_color" class="form-control" :class="{ 'is-invalid': err('email', 'accent_color') }" maxlength="7"></div><div class="invalid-feedback d-block">{{ err('email', 'accent_color') }}</div></div>
+          <div class="col-md-6"><label class="form-label">{{ $t('Always send a hidden copy (BCC) to') }}</label><input v-model="forms.email.always_bcc" type="email" class="form-control" :class="{ 'is-invalid': err('email', 'always_bcc') }" placeholder="info@solutiontec.it"><div class="invalid-feedback">{{ err('email', 'always_bcc') }}</div><div class="fs-2xs text-2">{{ $t('Internal copy of every email sent; the client does not see it. Leave empty to disable.') }}</div></div>
           <div class="col-12"><label class="form-label">{{ $t('Signature') }}</label><div class="border rounded"><RichTextEditor v-model="forms.email.signature_html" :label="$t('Signature')" /></div></div>
           <div class="col-md-6"><label class="form-label">{{ $t('Daily sending limit') }}</label><input v-model.number="forms.email.daily_send_limit" type="number" class="form-control"></div>
           <div class="col-md-6 d-flex align-items-end"><label class="form-check"><input v-model="forms.email.require_review" type="checkbox" class="form-check-input"> <span class="form-check-label">{{ $t('Four-eyes review (author cannot approve)') }}</span></label></div>
+          <div class="col-12"><label class="form-check"><input v-model="forms.email.require_legal_basis" type="checkbox" class="form-check-input"> <span class="form-check-label">{{ $t('Require a documented legal basis (consent or legal review) before sending') }}</span></label>
+            <div class="fs-2xs text-2">{{ $t('When disabled, any approved email can be sent; opt-outs and the suppression list are always respected.') }}</div></div>
         </div>
         <div class="card-footer bg-white d-flex justify-content-end"><button class="btn btn-primary" :disabled="forms.email.processing"><Save />{{ $t('Save') }}</button></div>
       </form>

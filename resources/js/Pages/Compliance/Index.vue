@@ -20,7 +20,8 @@ const { can } = usePermissions();
 
 const TABS = [['consents', 'Consents', FileSignature], ['reviews', 'Legal reviews', Scale], ['suppressions', 'Suppression list', Ban], ['opt-outs', 'Opt-outs', UserX]];
 const ADD_LABEL = { consents: 'Add consent', reviews: 'Add legal review', suppressions: 'Add suppression list', 'opt-outs': 'Add opt-out' };
-const tab = ref('consents');
+const initialTab = new URLSearchParams(window.location.search).get('tab'); // deep links, e.g. ?tab=...
+const tab = ref(TABS.some(([k]) => k === initialTab) ? initialTab : 'consents');
 const rows = ref([]);
 const meta = ref(null);
 const search = ref('');

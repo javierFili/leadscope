@@ -44,10 +44,19 @@ final class SettingsDefinition
             ],
             'email' => [
                 'sender_name' => ['default' => config('mail.from.name'), 'rules' => ['nullable', 'string', 'max:120']],
-                'sender_company' => ['default' => '', 'rules' => ['nullable', 'string', 'max:120']],
+                'sender_company' => ['default' => 'Solutiontec', 'rules' => ['nullable', 'string', 'max:120']],
                 'reply_to' => ['default' => '', 'rules' => ['nullable', 'email', 'max:255']],
                 'signature_html' => ['default' => '', 'rules' => ['nullable', 'string', 'max:5000']],
+                'footer_team' => ['default' => 'Il team Solutiontec', 'rules' => ['nullable', 'string', 'max:120']],
+                'footer_email' => ['default' => 'info@solutiontec.it', 'rules' => ['nullable', 'email', 'max:255']],
+                'footer_phone' => ['default' => '06 456 658 57', 'rules' => ['nullable', 'string', 'max:40', 'regex:/^[\d\s+().\/-]+$/']],
+                'footer_website' => ['default' => '', 'rules' => ['nullable', 'string', 'max:120', 'regex:/^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i']],
+                'brand_color' => ['default' => '#1E3A4C', 'rules' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/']],
+                'accent_color' => ['default' => '#8CC63F', 'rules' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/']],
+                // Internal copy of every outgoing email (BCC, invisible to the client). Empty = disabled.
+                'always_bcc' => ['default' => 'info@solutiontec.it', 'rules' => ['nullable', 'email', 'max:255']],
                 'require_review' => ['default' => true, 'rules' => ['boolean']],
+                'require_legal_basis' => ['default' => config('compliance.require_legal_basis'), 'rules' => ['boolean']],
                 'daily_send_limit' => ['default' => config('outreach.daily_send_limit'), 'rules' => ['required', 'integer', 'min:1', 'max:5000']],
             ],
         ];

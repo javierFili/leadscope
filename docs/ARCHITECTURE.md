@@ -23,7 +23,7 @@ Jobs on the database queue (discovery · analysis · ai · reports · emails) �
 - **External providers are only reached through the Integrations module** (`IntegrationHttpClient`), which adds timeouts, local rate limiting, retries with backoff, sanitized logs (`integration_logs`) and usage accounting (`provider_usage_logs`).
 - **Long work never runs inside HTTP requests**: discovery, PageSpeed, Claude, PDF generation and email delivery are queued jobs. Jobs are pushed only after the surrounding transaction commits (`after_commit = true`).
 - **Deterministic core, AI at the edge**: scores are computed by code (`Scoring`). Claude only interprets evidence, through JSON Schema-constrained outputs that are validated again in Laravel.
-- **Human-in-the-loop and compliance by design**: emails require human approval *and* a documented legal basis. Eligibility is re-checked right before sending.
+- **Human-in-the-loop and compliance by design**: emails require human approval; opt-outs and the suppression list always block, and a documented legal basis is required only when *Settings › Email › Require a documented legal basis* is enabled (off by default). Eligibility is re-checked right before sending.
 - **Observability**: every request gets a correlation id (`X-Correlation-Id`). It is propagated to jobs, `activity_logs`, `integration_logs`, `tracked_processes` and log context.
 
 ## Module registration

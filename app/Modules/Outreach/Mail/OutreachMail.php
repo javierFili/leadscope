@@ -2,6 +2,7 @@
 
 namespace App\Modules\Outreach\Mail;
 
+use App\Modules\Outreach\Application\EmailBranding;
 use App\Modules\Outreach\Application\EmailHtmlSanitizer;
 use App\Modules\Outreach\Domain\Models\EmailDelivery;
 use App\Modules\Outreach\Domain\Models\EmailDraftVersion;
@@ -52,6 +53,7 @@ class OutreachMail extends Mailable
     public function content(): Content
     {
         $sanitizer = app(EmailHtmlSanitizer::class);
+        $brand = app(EmailBranding::class)->get();
         $body = $sanitizer->clean($this->version->body_html);
 
         return new Content(
@@ -61,7 +63,9 @@ class OutreachMail extends Mailable
                 'bodyHtml' => $body,
                 'bodyText' => $sanitizer->toText($body),
                 'unsubscribeUrl' => $this->unsubscribeUrl,
-                'senderCompany' => settings('email.sender_company') ?: config('app.name'),
+                'senderCompany' => $brand['company'],
+                'brand' => $brand,
+                'subject' => $this->version->subject,
             ],
         );
     }

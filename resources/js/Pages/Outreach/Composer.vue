@@ -16,10 +16,10 @@ import { toast } from '@/composables/useToast';
 import { confirm } from '@/composables/useConfirm';
 import { unresolvedPlaceholders } from '@/utils/sanitize';
 import { fmtDate, fmtRelative, fmtBytes } from '@/utils/format';
-import { EMAIL_STATUS, ELIGIBILITY } from '@/utils/labels';
+import { EMAIL_STATUS } from '@/utils/labels';
 import { t } from '@/i18n';
 
-const props = defineProps({ draftUuid: String, company: Object, variables: Array, templates: Array, assistant: Object, sender: Object, mailer: String, requireReview: Boolean });
+const props = defineProps({ draftUuid: String, company: Object, variables: Array, templates: Array, assistant: Object, sender: Object, branding: { type: Object, default: () => ({}) }, mailer: String, requireReview: Boolean, requireLegalBasis: Boolean });
 useBreadcrumbs(() => [{ label: t('Outreach'), href: '/emails/drafts' }, { label: t('Email Composer') }, { label: props.company.name }]);
 const { can, user } = usePermissions();
 
@@ -174,8 +174,67 @@ onBeforeUnmount(() => { clearTimeout(pollTimer); clearTimeout(timer); });
 const SAVE_LABEL = { saved: 'All changes saved', dirty: 'Unsaved changes', saving: 'Saving…', error: 'Save failed' };
 const reviewHistory = computed(() => draft.value?.approvals ?? []);
 const canReview = computed(() => can('emails.review') && draft.value?.status === 'pending_review');
-const canSend = computed(() => can('emails.send') && draft.value?.status === 'eligible_for_sending');
 const contact = computed(() => draft.value?.contacts.find((c) => c.email === form.to_email));
+
+/** Scrolls to a field of the composer (switching to the editor tab on mobile) and focuses it. */
+function goTo(id) {
+    mobileTab.value = 'editor';
+    nextTick(() => { const el = document.getElementById(id); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.focus?.({ preventScroll: true }); });
+}
+
+/**
+ * Sending checklist. Each missing requirement explains what is wrong and links to where it is fixed.
+ * `blocking: false` items are warnings (they do not disable the Send button; the server re-checks everything).
+ */
+const requirements = computed(() => {
+    const d = draft.value;
+    if (!d) return [];
+    const e = d.eligibility;
+    const check = (key) => e?.checks?.find((c) => c.key === key);
+    const approved = d.approved_version === d.version;
+    const bodyText = (form.body_html || '').replace(/<[^>]*>/g, '').trim();
+    const items = [];
+
+    items.push(form.to_email
+        ? { key: 'recipient', label: t('Recipient'), ok: true, detail: form.to_email }
+        : { key: 'recipient', label: t('Recipient'), ok: false, detail: d.contacts.length ? t('Choose who receives the email.') : t('This company has no email recorded.'),
+            action: d.contacts.length ? { label: t('Choose recipient'), click: () => goTo('to') } : { label: t('Add an email to the lead'), href: `/leads/${props.company.uuid}?tab=business` } });
+
+    if (!form.subject.trim()) items.push({ key: 'content', label: t('Subject and body'), ok: false, detail: t('The subject is empty.'), action: { label: t('Write the subject'), click: () => goTo('subject') } });
+    else if (!bodyText) items.push({ key: 'content', label: t('Subject and body'), ok: false, detail: t('The body is empty.'), action: { label: t('Write the body'), click: () => goTo('subject') } });
+    else if (placeholders.value.length) items.push({ key: 'content', label: t('Subject and body'), ok: false, detail: t(':count placeholder(s) to fill: :list', { count: placeholders.value.length, list: placeholders.value.slice(0, 4).join(', ') }), action: { label: t('Go to the editor'), click: () => goTo('subject') } });
+    else items.push({ key: 'content', label: t('Subject and body'), ok: true, detail: t('Complete') });
+
+    if (approved) items.push({ key: 'approval', label: t('Human approval'), ok: true, detail: t('Approved by :name', { name: d.approved_by }) });
+    else if (d.status === 'pending_review') items.push({ key: 'approval', label: t('Human approval'), ok: false, detail: t('Waiting for a reviewer to approve version :version.', { version: d.version }), action: { label: t('Go to review'), click: () => document.getElementById('review-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) } });
+    else items.push({ key: 'approval', label: t('Human approval'), ok: false, detail: t('Version :version has not been sent for review yet.', { version: d.version }),
+        action: can('emails.submit') && ['draft', 'changes_requested'].includes(d.status) ? { label: t('Request review'), click: submitReview } : null });
+
+    if (!e) {
+        items.push({ key: 'optout', label: t('Not unsubscribed or blocked'), ok: false, detail: t('Not evaluated yet.'), action: { label: t('Check now'), click: recheck } });
+    } else {
+        const optOut = check('not_opted_out');
+        const suppressed = check('not_suppressed');
+        if (optOut && !optOut.passed) items.push({ key: 'optout', label: t('Not unsubscribed or blocked'), ok: false, detail: t('The recipient asked not to be contacted.') + (optOut.detail ? ` (${optOut.detail})` : ''), action: can('compliance.view') ? { label: t('View opt-outs'), href: '/compliance?tab=opt-outs' } : null });
+        else if (suppressed && !suppressed.passed) items.push({ key: 'optout', label: t('Not unsubscribed or blocked'), ok: false, detail: t('Address or domain is in the suppression list.') + (suppressed.detail ? ` (${suppressed.detail})` : ''), action: can('compliance.view') ? { label: t('View suppression list'), href: '/compliance?tab=suppressions' } : null });
+        else if (!optOut) items.push({ key: 'optout', label: t('Not unsubscribed or blocked'), ok: false, detail: e.reasons?.join(' ') || t('Not evaluated yet.'), action: { label: t('Check again'), click: recheck } });
+        else items.push({ key: 'optout', label: t('Not unsubscribed or blocked'), ok: true, detail: t('No opt-out or suppression for this address') });
+
+        if (props.requireLegalBasis) {
+            items.push(e.eligible
+                ? { key: 'legal', label: t('Documented legal basis'), ok: true, detail: e.legal_basis }
+                : { key: 'legal', label: t('Documented legal basis'), ok: false, detail: e.reasons?.join(' '), action: can('compliance.view') ? { label: t('Record consent or legal review'), href: '/compliance?tab=consents' } : null });
+        }
+    }
+
+    items.push(props.mailer === 'smtp'
+        ? { key: 'smtp', label: t('SMTP server'), ok: true, detail: t('Configured'), blocking: false }
+        : { key: 'smtp', label: t('SMTP server'), ok: false, blocking: false, detail: t('The mailer is :mailer: emails are written to the log instead of being delivered.', { mailer: props.mailer }), action: can('integrations.manage') ? { label: t('View integrations'), href: '/integrations' } : null });
+
+    return items;
+});
+const missing = computed(() => requirements.value.filter((r) => !r.ok && r.blocking !== false));
+const canSend = computed(() => can('emails.send') && ['approved', 'eligible_for_sending'].includes(draft.value?.status) && !missing.value.length);
 </script>
 
 <template>
@@ -261,7 +320,7 @@ const contact = computed(() => draft.value?.contacts.find((c) => c.email === for
 
       <!-- ============ PREVIEW ============ -->
       <div class="composer-col composer-preview">
-        <EmailPreview v-model:device="device" :subject="form.subject" :body="form.body_html" :to="form.to_email" :cc="listToArray(form.cc)" :sender="sender" :variables="variableValues" :attachments="draft.attachments" />
+        <EmailPreview v-model:device="device" :subject="form.subject" :body="form.body_html" :to="form.to_email" :cc="listToArray(form.cc)" :sender="sender" :branding="branding" :variables="variableValues" :attachments="draft.attachments" />
       </div>
 
       <!-- ============ AI ASSISTANT ============ -->
@@ -299,20 +358,25 @@ const contact = computed(() => draft.value?.contacts.find((c) => c.email === for
       <div class="col-xl-5">
         <div class="compliance-box h-100">
           <div class="d-flex justify-content-between align-items-center"><div class="card-title"><ShieldCheck />{{ $t('Sending requirements') }}</div><button class="btn btn-white btn-sm" @click="recheck"><RotateCcw />{{ $t('Re-check') }}</button></div>
-          <div class="states">
-            <div><div class="state-label">{{ $t('Technical verification') }}</div><StatusBadge :label="contact?.verified ? $t('Verified') : contact ? $t('Not verified') : $t('No contact')" :tone="contact?.verified ? 'info' : 'neutral'" /></div>
-            <div><div class="state-label">{{ $t('Human approval') }}</div><StatusBadge :label="draft.approved_version === draft.version ? $t('Approved by :name', { name: draft.approved_by }) : draft.status === 'pending_review' ? $t('Pending review') : $t('Not approved')" :tone="draft.approved_version === draft.version ? 'success' : 'warning'" /></div>
-            <div><div class="state-label">{{ $t('Legal eligibility') }}</div><StatusBadge :map="ELIGIBILITY" :value="draft.eligibility?.status ?? 'contact_found'" :label="draft.eligibility ? undefined : $t('Not evaluated')" /></div>
-          </div>
-          <ul v-if="draft.eligibility" class="list-unstyled mb-0 fs-xs d-flex flex-column gap-1">
-            <li v-for="c in draft.eligibility.checks" :key="c.key" class="d-flex gap-2"><component :is="c.passed ? CircleCheck : CircleX" :class="c.passed ? 'text-success' : 'text-danger'" style="width:14px;flex-shrink:0" /><span>{{ c.label }}<span v-if="c.detail" class="text-2"> — {{ c.detail }}</span></span></li>
+          <div v-if="missing.length" class="callout warning"><TriangleAlert /><div>{{ $t(':count requirement(s) missing before you can send.', { count: missing.length }) }}</div></div>
+          <div v-else class="callout success"><CircleCheck /><div>{{ $t('Everything is ready to send.') }}</div></div>
+          <ul class="list-unstyled mb-0 fs-xs d-flex flex-column gap-2">
+            <li v-for="r in requirements" :key="r.key" class="d-flex gap-2">
+              <component :is="r.ok ? CircleCheck : r.blocking === false ? TriangleAlert : CircleX" :class="r.ok ? 'text-success' : r.blocking === false ? 'text-warning' : 'text-danger'" style="width:15px;flex-shrink:0;margin-top:1px" />
+              <div class="min-w-0">
+                <strong>{{ r.label }}</strong><span v-if="r.detail" class="text-2"> — {{ r.detail }}</span>
+                <div v-if="!r.ok && r.action" class="mt-1">
+                  <Link v-if="r.action.href" class="link fw-semibold" :href="r.action.href">{{ r.action.label }} →</Link>
+                  <button v-else type="button" class="btn btn-link btn-sm p-0 fw-semibold" @click="r.action.click">{{ r.action.label }} →</button>
+                </div>
+              </div>
+            </li>
           </ul>
-          <div v-if="draft.eligibility?.reasons?.length" class="callout warning"><TriangleAlert /><div>{{ draft.eligibility.reasons.join(' ') }} <Link v-if="can('compliance.view')" class="link" href="/compliance">{{ $t('Open Compliance') }}</Link></div></div>
-          <p class="fs-2xs text-2 mb-0"><Info style="width:12px" /> {{ $t('Technical verification of an address does not demonstrate authorization for commercial communications (GDPR, art. 130 Codice Privacy).') }}</p>
+          <p v-if="requireLegalBasis" class="fs-2xs text-2 mb-0"><Info style="width:12px" /> {{ $t('Technical verification of an address does not demonstrate authorization for commercial communications (GDPR, art. 130 Codice Privacy).') }}</p>
         </div>
       </div>
       <div class="col-xl-4">
-        <div class="card h-100">
+        <div id="review-card" class="card h-100">
           <div class="card-header"><div class="card-title"><MessageSquare />{{ $t('Review') }}</div></div>
           <div class="card-body d-flex flex-column gap-2">
             <template v-if="canReview">
@@ -359,7 +423,7 @@ const contact = computed(() => draft.value?.contacts.find((c) => c.email === for
       <div class="d-flex gap-2 flex-wrap">
         <button v-if="editable" class="btn btn-white" :disabled="saveState === 'saving'" @click="save(true)"><Save />{{ $t('Save draft') }}</button>
         <button v-if="can('emails.submit') && ['draft', 'changes_requested'].includes(draft.status)" class="btn btn-primary" @click="submitReview"><Hourglass />{{ $t('Request review') }}</button>
-        <button v-if="can('emails.send') && ['approved', 'eligible_for_sending'].includes(draft.status)" class="btn btn-success" :disabled="!canSend" :title="canSend ? '' : $t('Blocked until legal eligibility is documented')" @click="send"><Send />{{ $t('Send') }}</button>
+        <button v-if="can('emails.send') && ['approved', 'eligible_for_sending'].includes(draft.status)" class="btn btn-success" :disabled="!canSend" :title="canSend ? '' : missing.map((r) => r.label).join(' · ')" @click="send"><Send />{{ $t('Send') }}</button>
       </div>
     </div>
   </template>

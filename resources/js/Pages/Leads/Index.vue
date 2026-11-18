@@ -31,7 +31,7 @@ const props = defineProps({
     categories: Object,
 });
 
-const PRESETS = { all: 'All leads', new: 'New discoveries', pending: 'Pending analysis', analyzed: 'Analyzed', favorites: 'Favorites' };
+const PRESETS = { all: 'All leads', new: 'New discoveries', pending: 'Pending analysis', analyzed: 'Analyzed', emailed: 'Email sent', favorites: 'Favorites' };
 useBreadcrumbs(() => [{ label: t('Leads'), href: '/leads' }, { label: t(PRESETS[props.preset]) }]);
 
 const { can } = usePermissions();
@@ -54,7 +54,7 @@ const state = reactive({
     search: initial.search ?? '',
     filters: Object.fromEntries(['country', 'city', 'area', 'business_category', 'commercial_status', 'opportunity', 'contact', 'source', 'has_website']
         .map((k) => [k, initial[k] ?? ''])),
-    sort: typeof initial.sort === 'string' ? initial.sort : 'created_at',
+    sort: typeof initial.sort === 'string' ? initial.sort : (props.preset === 'emailed' ? 'last_email_sent_at' : 'created_at'),
     direction: initial.direction === 'asc' ? 'asc' : 'desc',
     page: 1,
     perPage: 25,
@@ -205,7 +205,8 @@ async function runAnalysis(c) { if (await actions.analyze(c)) load(); }
             <th><span class="th-sort" :class="{ 'is-sorted': state.sort === 'website_score' }" @click="sortBy('website_score')">{{ $t('Website Score') }}<component :is="sortIcon('website_score')" /></span></th>
             <th><span class="th-sort" :class="{ 'is-sorted': state.sort === 'opportunity_score' }" @click="sortBy('opportunity_score')">{{ $t('Opportunity') }}<component :is="sortIcon('opportunity_score')" /></span></th>
             <th><span class="th-sort" :class="{ 'is-sorted': state.sort === 'commercial_status' }" @click="sortBy('commercial_status')">{{ $t('Status') }}<component :is="sortIcon('commercial_status')" /></span></th>
-            <th class="d-none d-xl-table-cell"><span class="th-sort" :class="{ 'is-sorted': state.sort === 'last_analyzed_at' }" @click="sortBy('last_analyzed_at')">{{ $t('Last Analysis') }}<component :is="sortIcon('last_analyzed_at')" /></span></th>
+            <th v-if="preset === 'emailed'" class="d-none d-xl-table-cell"><span class="th-sort" :class="{ 'is-sorted': state.sort === 'last_email_sent_at' }" @click="sortBy('last_email_sent_at')">{{ $t('Last email sent') }}<component :is="sortIcon('last_email_sent_at')" /></span></th>
+            <th v-else class="d-none d-xl-table-cell"><span class="th-sort" :class="{ 'is-sorted': state.sort === 'last_analyzed_at' }" @click="sortBy('last_analyzed_at')">{{ $t('Last Analysis') }}<component :is="sortIcon('last_analyzed_at')" /></span></th>
             <th />
           </tr>
         </thead>
@@ -252,7 +253,8 @@ async function runAnalysis(c) { if (await actions.analyze(c)) load(); }
               </span>
             </td>
             <td><StatusBadge :map="COMMERCIAL_STATUS" :value="c.commercial_status" /></td>
-            <td class="d-none d-xl-table-cell text-nowrap"><span v-if="c.last_analyzed_at" :title="fmtDate(c.last_analyzed_at, true)">{{ fmtRelative(c.last_analyzed_at) }}</span><span v-else class="text-3">{{ $t('Never') }}</span></td>
+            <td v-if="preset === 'emailed'" class="d-none d-xl-table-cell text-nowrap"><span v-if="c.last_email_sent_at" :title="fmtDate(c.last_email_sent_at, true)">{{ fmtRelative(c.last_email_sent_at) }}</span><span v-else class="text-3">—</span></td>
+            <td v-else class="d-none d-xl-table-cell text-nowrap"><span v-if="c.last_analyzed_at" :title="fmtDate(c.last_analyzed_at, true)">{{ fmtRelative(c.last_analyzed_at) }}</span><span v-else class="text-3">{{ $t('Never') }}</span></td>
             <td class="text-end">
               <div class="d-inline-flex gap-1 align-items-center">
                 <Link class="btn btn-white btn-sm" :href="`/leads/${c.uuid}`"><Eye /><span class="d-none d-lg-inline">{{ $t('View') }}</span></Link>

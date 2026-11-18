@@ -8,7 +8,10 @@ Company → Composer (draft, versions) → Request review → Human review (appr
 
 ## States
 `Draft, Pending Review, Changes Requested, Approved, Eligible for Sending, Queued, Sending, Sent, Failed, Suppressed, Opted Out`
-(`EmailStatus::allowedTransitions()`). **Approved ≠ eligible**: approval is a human decision; eligibility is computed by Compliance.
+(`EmailStatus::allowedTransitions()`). **Approved ≠ eligible**: approval is a human decision; eligibility is computed by Compliance (opt-outs/suppressions always; a documented
+legal basis only when *Settings › Email › Require a documented legal basis* is on — off by default).
+The composer's *Sending requirements* panel lists recipient, subject/body, human approval, opt-out/suppression, legal basis (only in strict mode)
+and SMTP; every missing item links to where it is fixed (`#to`, `#subject`, review card, `/compliance?tab=…`, `/integrations`, `/leads/{uuid}?tab=business`).
 Editing the content, recipients or attachments after review creates a new version and resets the draft to *Draft* (the approval belongs to a version).
 
 ## Composer
@@ -34,3 +37,10 @@ definitive failures mark the delivery *Failed*; `RetryFailedEmailJob` (hourly, o
 
 ## Templates
 Italian templates seeded (`EmailTemplateSeeder`): first contact, report delivery, follow-up. Editing subject/body creates a template version.
+
+## Email design and internal copy
+`outreach::mail.outreach` is a table-based, email-client-safe layout (600 px card, brand bar, header with the icon
+`public/solutiontecicon.png` embedded inline via CID + company name, body, fixed contact footer, legal/unsubscribe footer).
+Branding comes from `EmailBranding` (Settings › Email: `footer_team`, `footer_email`, `footer_phone`, `footer_website`,
+`brand_color`, `accent_color`); the composer preview uses the same values. Every delivery gets an internal BCC copy to
+`email.always_bcc` (default `info@solutiontec.it`, empty = off), recorded on `email_deliveries.bcc` and not eligibility-checked.

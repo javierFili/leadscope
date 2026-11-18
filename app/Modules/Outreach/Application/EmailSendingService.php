@@ -56,7 +56,7 @@ class EmailSendingService
             return DB::transaction(function () use ($draft) {
                 $delivery = EmailDelivery::create([
                     'email_draft_id' => $draft->id, 'version' => $draft->current_version, 'to_email' => $draft->to_email,
-                    'cc' => $draft->cc, 'bcc' => $draft->bcc, 'subject' => $draft->subject, 'status' => 'queued',
+                    'cc' => $draft->cc, 'bcc' => $this->bccWithInternalCopy($draft->bcc, $draft->to_email, $draft->cc), 'subject' => $draft->subject, 'status' => 'queued',
                     'idempotency_key' => hash('sha256', $draft->uuid.'|'.$draft->current_version.'|'.$draft->to_email),
                     'queued_by' => Auth::id(), 'queued_at' => now(), 'correlation_id' => $this->correlation->get(),
                 ]);
@@ -132,6 +132,7 @@ class EmailSendingService
         DB::transaction(function () use ($delivery, $draft, $sent) {
             $delivery->update(['status' => 'sent', 'sent_at' => now(), 'message_id' => $sent?->getMessageId(), 'error_message' => null]);
             $draft->update(['status' => EmailStatus::Sent]);
+            $draft->company->forceFill(['last_email_sent_at' => now()])->save(); // "Email sent" leads tab
         });
         $this->event($delivery, 'sent', ['message_id' => $delivery->message_id]);
         $this->activity->log('Outreach', 'email.sent', 'Email sent to :email', 'email_delivery', $delivery->id, $draft->company_id, userId: $delivery->queued_by, replace: ['email' => $delivery->to_email]);
@@ -169,6 +170,22 @@ class EmailSendingService
         });
 
         return $delivery;
+    }
+
+    /**
+     * Adds the internal copy address (Settings › Email › always_bcc, default info@solutiontec.it) as BCC.
+     * It is our own mailbox, so it is not subject to the recipient eligibility check.
+     */
+    private function bccWithInternalCopy(?array $bcc, ?string $to, ?array $cc): ?array
+    {
+        $internal = strtolower(trim((string) settings('email.always_bcc', '')));
+        $bcc = $bcc ?? [];
+        $already = array_map('strtolower', array_merge([(string) $to], $cc ?? [], $bcc));
+        if ($internal !== '' && filter_var($internal, FILTER_VALIDATE_EMAIL) && ! in_array($internal, $already, true)) {
+            $bcc[] = $internal;
+        }
+
+        return $bcc ?: null;
     }
 
     private function event(EmailDelivery $delivery, string $event, array $details = []): void

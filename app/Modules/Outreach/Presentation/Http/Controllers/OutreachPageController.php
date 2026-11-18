@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\AIAnalysis\Application\Definitions\EmailGenerationDefinition;
 use App\Modules\Leads\Domain\Models\Company;
 use App\Modules\Outreach\Application\DraftService;
+use App\Modules\Outreach\Application\EmailBranding;
 use App\Modules\Outreach\Application\VariableRenderer;
 use App\Modules\Outreach\Domain\Models\EmailDraft;
 use App\Modules\Outreach\Domain\Models\EmailTemplate;
@@ -54,8 +55,10 @@ class OutreachPageController extends Controller
                 'company' => settings('email.sender_company'),
                 'signature_html' => settings('email.signature_html'),
             ],
+            'branding' => collect(app(EmailBranding::class)->get())->except('logo_path')->all(),
             'mailer' => config('mail.default'),
             'requireReview' => (bool) settings('email.require_review', true),
+            'requireLegalBasis' => (bool) settings('email.require_legal_basis', config('compliance.require_legal_basis')),
         ]);
     }
 

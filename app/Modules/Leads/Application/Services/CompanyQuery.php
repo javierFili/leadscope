@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 /** Read side of the Leads module: presets, search, filters, sorting, pagination. */
 class CompanyQuery
 {
-    public const PRESETS = ['all', 'new', 'pending', 'analyzed', 'favorites'];
+    public const PRESETS = ['all', 'new', 'pending', 'analyzed', 'emailed', 'favorites'];
 
     public const SORTABLE = [
         'name' => 'name',
@@ -21,6 +21,7 @@ class CompanyQuery
         'opportunity_score' => 'opportunity_score',
         'commercial_status' => 'commercial_status',
         'last_analyzed_at' => 'last_analyzed_at',
+        'last_email_sent_at' => 'last_email_sent_at',
         'created_at' => 'created_at',
     ];
 
@@ -103,6 +104,7 @@ class CompanyQuery
             'new' => $query->where('commercial_status', 'new')->whereNull('last_analyzed_at'),
             'pending' => $query->whereNotNull('website')->whereNull('last_analyzed_at'),
             'analyzed' => $query->whereNotNull('last_analyzed_at'),
+            'emailed' => $query->whereNotNull('last_email_sent_at'), // set by Outreach when an email is actually sent
             'favorites' => $query->whereHas('favoritedBy', fn ($q) => $q->whereKey($user?->id ?? 0)),
             default => null,
         };

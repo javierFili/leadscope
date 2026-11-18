@@ -6,6 +6,9 @@ return [
         'commercial_outreach' => 'Commercial outreach (B2B marketing)',
     ],
     'channels' => ['email'],
+    // When false (default) only opt-outs and the suppression list block a send:
+    // no documented consent / legal review is required. Editable in Settings › Email.
+    'require_legal_basis' => (bool) env('COMPLIANCE_REQUIRE_LEGAL_BASIS', false),
     'legal_bases' => [
         'consent' => 'Consent (GDPR art. 6.1.a / Codice Privacy art. 130.1)',
         'soft_spam' => 'Existing customer — soft spam (Codice Privacy art. 130.4)',

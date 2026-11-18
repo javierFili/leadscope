@@ -1,6 +1,6 @@
 import {
     LayoutDashboard, Activity, Building2, Sparkles, Clock, CircleCheck, Star, Radar, ScanSearch, FileChartColumn,
-    Scale, FilePenLine, Hourglass, BadgeCheck, History, Plug, Settings, Users, ShieldCheck, Bug, Mails, Target, BookOpen,
+    Scale, FilePenLine, Hourglass, BadgeCheck, History, Plug, Settings, Users, ShieldCheck, Bug, Mails, Target, BookOpen, MailCheck,
 } from 'lucide-vue-next';
 
 // Sidebar definition. `permission` only hides entries; the backend enforces access.
@@ -14,6 +14,7 @@ export const NAVIGATION = [
         { label: 'New Discoveries', icon: Sparkles, href: '/leads/new', permission: 'leads.view', badge: 'new' },
         { label: 'Pending Analysis', icon: Clock, href: '/leads/pending', permission: 'leads.view', badge: 'pending' },
         { label: 'Analyzed', icon: CircleCheck, href: '/leads/analyzed', permission: 'leads.view' },
+        { label: 'Email Sent', icon: MailCheck, href: '/leads/emailed', permission: 'leads.view', badge: 'emailed' },
         { label: 'Favorites', icon: Star, href: '/leads/favorites', permission: 'leads.view', badge: 'favorites' },
         { label: 'Discovery Runs', icon: Radar, href: '/discovery', permission: 'discovery.view' },
     ] },

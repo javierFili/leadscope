@@ -30,6 +30,7 @@ class Company extends Model
         'opportunity_score' => 'integer',
         'last_enriched_at' => 'datetime',
         'last_analyzed_at' => 'datetime',
+        'last_email_sent_at' => 'datetime',
         'vat_found_at' => 'datetime',
     ];
 

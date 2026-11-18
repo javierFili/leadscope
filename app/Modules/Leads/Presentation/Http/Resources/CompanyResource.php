@@ -45,6 +45,7 @@ class CompanyResource extends JsonResource
             'sources' => $this->whenLoaded('sources', fn () => $this->sources->pluck('provider')->unique()->values()),
             'last_enriched_at' => $this->last_enriched_at?->toIso8601String(),
             'last_analyzed_at' => $this->last_analyzed_at?->toIso8601String(),
+            'last_email_sent_at' => $this->last_email_sent_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

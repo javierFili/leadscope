@@ -29,7 +29,7 @@ class LeadsServiceProvider extends ModuleServiceProvider
             }
             $counts = app(CompanyQuery::class)->presetCounts($user);
 
-            return ['all' => $counts['all'], 'new' => $counts['new'], 'pending' => $counts['pending'], 'favorites' => $counts['favorites']];
+            return ['all' => $counts['all'], 'new' => $counts['new'], 'pending' => $counts['pending'], 'emailed' => $counts['emailed'], 'favorites' => $counts['favorites']];
         });
 
         if ($this->app->runningInConsole()) {

@@ -18,6 +18,13 @@ class EligibilityTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Most tests cover the strict mode (documented legal basis required).
+        config(['compliance.require_legal_basis' => true]);
+    }
+
     private function evaluate(?string $email = 'owner@trattoria.example', ?string $source = 'Website contact page', bool $verified = false, ?int $companyId = null): EligibilityResult
     {
         return app(CommunicationEligibilityInterface::class)->evaluate(new CommunicationContext($email, $companyId, contactSource: $source, contactFoundAt: now(), contactVerifiedAt: $verified ? now() : null));
@@ -39,6 +46,26 @@ class EligibilityTest extends TestCase
         $this->assertSame(EligibilityStatus::ContactVerified, $verified->status);
         $this->assertFalse($verified->eligible());
         $this->assertStringContainsString('art. 130', implode(' ', $verified->reasons));
+    }
+
+    public function test_without_legal_basis_requirement_any_valid_address_is_eligible(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        $r = $this->evaluate(source: null);
+        $this->assertTrue($r->eligible());
+        $this->assertSame('not_required', $r->legalBasis);
+        $this->assertSame(EligibilityStatus::Blocked, $this->evaluate(null)->status);
+    }
+
+    public function test_without_legal_basis_requirement_opt_outs_and_suppressions_still_block(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        $s = $this->service();
+        $s->recordOptOut('owner@trattoria.example', 'Phone call');
+        $this->assertSame(EligibilityStatus::OptedOut, $this->evaluate()->status);
+
+        $s->suppress(null, 'blocked.example', 'Asked by owner');
+        $this->assertSame(EligibilityStatus::Suppressed, $this->evaluate('info@blocked.example')->status);
     }
 
     public function test_documented_consent_makes_it_eligible_until_revoked(): void
