@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Modules\AIAnalysis\Application\Services\DefinitionRegistry;
+use App\Modules\Discovery\Database\Seeders\DiscoveryCitySeeder;
 use App\Modules\Outreach\Database\Seeders\EmailTemplateSeeder;
 use App\Modules\Scoring\Application\ScoreProfileRepository;
 use Illuminate\Database\Seeder;
@@ -17,6 +18,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $this->call(EmailTemplateSeeder::class);
+        $this->call(DiscoveryCitySeeder::class);
 
         $profiles = app(ScoreProfileRepository::class);
         $profiles->get('website');

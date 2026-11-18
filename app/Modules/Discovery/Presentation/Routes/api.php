@@ -3,6 +3,7 @@
 use App\Modules\Discovery\Presentation\Http\Controllers\DiscoveryController;
 use Illuminate\Support\Facades\Route;
 
+Route::get('discovery/cities', [DiscoveryController::class, 'cities'])->name('discovery.cities');
 Route::get('discovery/options', [DiscoveryController::class, 'options'])->name('discovery.options');
 Route::get('discovery-runs', [DiscoveryController::class, 'list'])->name('discovery-runs.index');
 Route::post('discovery-runs', [DiscoveryController::class, 'store'])->middleware('throttle:expensive-actions')->name('discovery-runs.store');

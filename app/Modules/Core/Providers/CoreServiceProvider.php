@@ -6,6 +6,7 @@ use App\Modules\Core\Application\Services\ActivityLogger;
 use App\Modules\Core\Application\Services\AuditLogger;
 use App\Modules\Core\Application\Services\PermissionRegistry;
 use App\Modules\Core\Application\Services\ProcessTracker;
+use App\Modules\Core\Console\ResetLeadDataCommand;
 use App\Modules\Core\Domain\Contracts\HasPermissions;
 use App\Modules\Core\Support\CorrelationContext;
 use App\Modules\Core\Support\SharedPropsRegistry;
@@ -39,6 +40,10 @@ class CoreServiceProvider extends ModuleServiceProvider
 
     protected function bootModule(): void
     {
+        if ($this->app->runningInConsole()) {
+            $this->commands([ResetLeadDataCommand::class]);
+        }
+
         // Module factories: App\Modules\X\Domain\Models\Y <-> App\Modules\X\Database\Factories\YFactory
         Factory::guessFactoryNamesUsing(function (string $model): string {
             if (str_contains($model, '\\Domain\\Models\\')) {

@@ -5,6 +5,9 @@ namespace App\Modules\Discovery\Domain\DTOs;
 /** Provider-independent search criteria (sector, location and limits are all configurable). */
 final class DiscoveryCriteria
 {
+    /** Pseudo-category: every business type of config('discovery.categories') around the map point. */
+    public const ALL_TYPES = 'all';
+
     /** @param array<string, mixed> $filters min_rating, only_with_website, exclude_closed */
     public function __construct(
         public readonly string $country,
@@ -40,6 +43,11 @@ final class DiscoveryCriteria
         );
     }
 
+    public function allTypes(): bool
+    {
+        return $this->category === self::ALL_TYPES;
+    }
+
     public function toArray(): array
     {
         return [
@@ -52,7 +60,11 @@ final class DiscoveryCriteria
 
     public function label(): string
     {
-        $what = $this->query ?: __($this->category ? (config("discovery.categories.{$this->category}") ?? $this->category) : 'Businesses');
+        $what = $this->query ?: __(match (true) {
+            $this->allTypes() => 'All types of business',
+            (bool) $this->category => config("discovery.categories.{$this->category}") ?? $this->category,
+            default => 'Businesses',
+        });
 
         return __(':what in :where', ['what' => $what, 'where' => implode(', ', array_filter([$this->area, $this->city, $this->country]))]);
     }

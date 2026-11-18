@@ -739,3 +739,10 @@ tail -f storage/logs/worker.log                 # salida de los workers
 
 Logs por contexto en `storage/logs/`: `integrations`, `discovery`, `analysis`, `ai`, `outreach`, `reports`, `queue`.
 Para seguir un proceso concreto, busca su `correlation_id` en todos ellos.
+
+## Empezar de cero (borrar leads y todo lo generado)
+`php artisan app:reset-lead-data --dry-run` muestra qué se borraría; sin `--dry-run` pide confirmación (en producción exige `--force`).
+Borra leads, discovery, análisis (web, técnico, IA), oportunidades, puntuaciones, informes (+ PDFs en `storage/app/private/reports`),
+borradores/envíos de email, actividad, procesos y la cola. Conserva usuarios, ajustes, plantillas, catálogos, perfiles de scoring,
+versiones de prompts, el registro de uso de proveedores y Compliance (bajas, supresiones, consentimientos; `--with-compliance` los borra también).
+Después: `php artisan queue:restart`.

@@ -39,7 +39,7 @@ class DiscoveryService
         if (! $provider->isAvailable()) {
             throw new BusinessRuleException('The discovery provider [:provider] is not configured. Set its API key in .env (see Integrations).', 'provider_not_configured', [], ['provider' => $providerName]);
         }
-        $this->usage->assertWithinMonthlyLimit($providerName, (int) settings('discovery.monthly_request_limit', 0), $provider->estimatedRequests($criteria->maxResults));
+        $this->usage->assertWithinMonthlyLimit($providerName, (int) settings('discovery.monthly_request_limit', 0), $provider->estimatedRequests($criteria->maxResults, $criteria));
 
         return DB::transaction(function () use ($criteria, $providerName) {
             $run = DiscoveryRun::create([

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Core\Domain\Models\TrackedProcess;
 use App\Modules\Core\Presentation\Http\ApiResponse;
 use App\Modules\Core\Support\Translatable;
+use App\Modules\Discovery\Application\Services\CityDirectory;
 use App\Modules\Discovery\Application\Services\DiscoveryProviderRegistry;
 use App\Modules\Discovery\Application\Services\DiscoveryService;
 use App\Modules\Discovery\Domain\DTOs\DiscoveryCriteria;
@@ -43,7 +44,18 @@ class DiscoveryController extends Controller
         return Inertia::render('Discovery/Benchmark', ['providers' => $registry->describe()]);
     }
 
-    public function options(DiscoveryProviderRegistry $registry, UsageRecorder $usage): JsonResponse
+    public function cities(Request $request, CityDirectory $cities): JsonResponse
+    {
+        Gate::authorize('discovery.view');
+        $data = $request->validate([
+            'country' => ['required', 'string', 'size:2'],
+            'q' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        return ApiResponse::success($cities->search($data['country'], $data['q'] ?? null));
+    }
+
+    public function options(DiscoveryProviderRegistry $registry, UsageRecorder $usage, CityDirectory $cities): JsonResponse
     {
         Gate::authorize('discovery.view');
         $active = (string) settings('discovery.active_provider', config('discovery.default_provider'));
@@ -54,6 +66,8 @@ class DiscoveryController extends Controller
             'languages' => array_map(fn ($l) => __($l), config('discovery.languages')),
             'max_results_limit' => (int) config('discovery.max_results_limit'),
             'max_radius_meters' => (int) config('discovery.max_radius_meters'),
+            'default_radius_meters' => config('discovery.default_radius_meters'),
+            'countries_with_cities' => $cities->countriesWithCities(),
             'providers' => $registry->describe(),
             'active_provider' => $active,
             'defaults' => [

@@ -5,7 +5,9 @@ namespace App\Modules\Discovery\Tests\Feature;
 use App\Modules\Core\Domain\Enums\Role;
 use App\Modules\Core\Domain\Models\TrackedProcess;
 use App\Modules\Discovery\Application\Services\DiscoveryRunner;
+use App\Modules\Discovery\Database\Seeders\DiscoveryCitySeeder;
 use App\Modules\Discovery\Domain\DTOs\DiscoveryCriteria;
+use App\Modules\Discovery\Domain\Models\DiscoveryCity;
 use App\Modules\Discovery\Domain\Models\DiscoveryResultItem;
 use App\Modules\Discovery\Domain\Models\DiscoveryRun;
 use App\Modules\Discovery\Events\DiscoveryCompleted;
@@ -86,6 +88,92 @@ class DiscoveryFlowTest extends TestCase
 
         Http::assertSent(fn (Request $r) => $r['textQuery'] === 'Ristorante Prenestina Roma Italy' && $r['includedType'] === 'restaurant' && $r['regionCode'] === 'IT' && $r['pageSize'] === 20 && ! isset($r['pageToken']));
         Http::assertSent(fn (Request $r) => ($r['pageToken'] ?? null) === 'TOKEN2' && $r['pageSize'] === 11);
+    }
+
+    public function test_map_circle_restricts_the_text_search_and_drops_places_outside_the_radius(): void
+    {
+        Http::fake(['places.googleapis.com/v1/places:searchText' => Http::response(['places' => [
+            self::place('near', 'Vicino', ['location' => ['latitude' => 41.8920, 'longitude' => 12.5115]]),   // ~30 m
+            self::place('far', 'Lontano', ['location' => ['latitude' => 41.9150, 'longitude' => 12.5115]]),   // ~2.5 km
+        ]])]);
+
+        $result = app(GooglePlacesAdapter::class)->search(DiscoveryCriteria::fromArray($this->criteria([
+            'query' => null, 'area' => null, 'latitude' => 41.89193, 'longitude' => 12.51133, 'radius_meters' => 1500,
+        ])));
+
+        $this->assertSame(['near'], array_map(fn ($p) => $p->externalId, $result->places));
+        $this->assertSame('Outside the search radius', $result->filteredOut[0]['reason']);
+        Http::assertSent(function (Request $r) {
+            $box = $r['locationRestriction']['rectangle'] ?? null;
+
+            return $r['textQuery'] === 'Restaurant' && ! isset($r['locationBias']) && $box
+                && $box['low']['latitude'] < 41.89193 && $box['high']['latitude'] > 41.89193
+                && abs(($box['high']['latitude'] - $box['low']['latitude']) / 2 - 1500 / 111320) < 1e-6;
+        });
+    }
+
+    public function test_all_types_uses_nearby_search_and_splits_a_busy_circle(): void
+    {
+        $centre = ['latitude' => 41.89193, 'longitude' => 12.51133];
+        $page = fn (string $prefix, int $n) => ['places' => array_map(fn ($i) => self::place("{$prefix}{$i}", "Negozio {$prefix}{$i}", ['location' => $centre]), range(1, $n))];
+        Http::fake(['places.googleapis.com/v1/places:searchNearby' => Http::sequence()
+            ->push($page('a', 20))                                   // centre: full page -> split
+            ->push(['places' => array_merge($page('a', 5)['places'], $page('b', 15)['places'])]) // 5 duplicates
+            ->push($page('c', 20))]);
+
+        $criteria = DiscoveryCriteria::fromArray($this->criteria(['category' => 'all', 'query' => null, 'area' => null, 'max_results' => 50] + $centre + ['radius_meters' => 2000]));
+        $adapter = app(GooglePlacesAdapter::class);
+        $this->assertSame(7, $adapter->estimatedRequests(50, $criteria));
+        $this->assertSame(1, $adapter->estimatedRequests(20, $criteria));
+
+        $result = $adapter->search($criteria);
+
+        $this->assertCount(50, $result->places);      // 20 + 15 new + 15 of the third area
+        Http::assertSentCount(3);                      // stops as soon as max_results is reached
+        Http::assertSent(fn (Request $r) => count($r['includedTypes']) === count(config('discovery.categories'))
+            && $r['locationRestriction']['circle']['radius'] === 2000.0 && $r['maxResultCount'] === 20);
+        Http::assertSent(fn (Request $r) => abs($r['locationRestriction']['circle']['radius'] - 1240.0) < 0.01); // sub-areas
+        $this->assertSame('All types of business in Roma, IT', $criteria->label());
+    }
+
+    public function test_all_types_in_a_quiet_area_needs_a_single_request_and_a_map_point(): void
+    {
+        Http::fake(['places.googleapis.com/*' => Http::response(['places' => [self::place('only', 'Unico', ['location' => ['latitude' => 41.89193, 'longitude' => 12.51133]])]])]);
+        $result = app(GooglePlacesAdapter::class)->search(DiscoveryCriteria::fromArray($this->criteria(['category' => 'all', 'query' => null, 'latitude' => 41.89193, 'longitude' => 12.51133, 'radius_meters' => 1000])));
+        $this->assertCount(1, $result->places);
+        Http::assertSentCount(1);
+
+        $this->actingAsRole(Role::Analyst);
+        $this->postJson('/api/v1/discovery-runs', $this->criteria(['category' => 'all', 'query' => null]))->assertJsonValidationErrors(['latitude']);
+    }
+
+    public function test_any_business_can_be_searched_as_free_text(): void
+    {
+        Http::fake(['places.googleapis.com/*' => Http::response(['places' => [self::place('g1', 'Gelateria')]])]);
+        app(GooglePlacesAdapter::class)->search(DiscoveryCriteria::fromArray($this->criteria(['category' => null, 'query' => 'gelateria artigianale', 'area' => null])));
+        Http::assertSent(fn (Request $r) => $r['textQuery'] === 'gelateria artigianale Roma Italy' && ! isset($r['includedType']));
+    }
+
+    public function test_cities_are_seeded_and_searchable(): void
+    {
+        $this->seed(DiscoveryCitySeeder::class);
+        $this->actingAsRole(Role::Analyst);
+
+        $this->assertGreaterThan(10000, DiscoveryCity::where('country_code', 'IT')->count());
+        $this->assertGreaterThan(5000, DiscoveryCity::where('country_code', 'ES')->count());
+        $this->assertGreaterThan(150, DiscoveryCity::where('country_code', 'BO')->count());
+
+        $this->getJson('/api/v1/discovery/cities?country=IT&q=rom')->assertOk()->assertJsonPath('data.0.name', 'Roma')->assertJsonPath('data.0.region', 'Lazio');
+        $this->getJson('/api/v1/discovery/cities?country=ES&q=cordoba')->assertOk()->assertJsonPath('data.0.name', 'Córdoba');
+        $this->getJson('/api/v1/discovery/cities?country=BO')->assertOk()->assertJsonPath('data.0.name', 'La Paz');
+        $this->getJson('/api/v1/discovery/cities?country=IT&q=%25')->assertOk()->assertJsonCount(0, 'data'); // LIKE wildcards escaped
+
+        $options = $this->getJson('/api/v1/discovery/options')->assertOk();
+        $this->assertSame(['BO', 'ES', 'IT'], collect($options->json('data.countries_with_cities'))->sort()->values()->all());
+        $this->assertArrayHasKey('BO', $options->json('data.countries'));
+
+        $this->seed(DiscoveryCitySeeder::class); // idempotent
+        $this->assertSame(1, DiscoveryCity::where('name', 'Roma')->where('country_code', 'IT')->count());
     }
 
     public function test_incomplete_provider_records_are_skipped(): void

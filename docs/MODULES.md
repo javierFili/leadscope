@@ -118,3 +118,16 @@ Added in the 2026-11 extension. See [`architecture-extensions.md`](architecture-
 [`security-assessment.md`](security-assessment.md), [`technical-assessment.md`](technical-assessment.md),
 [`commercial-opportunity-analysis.md`](commercial-opportunity-analysis.md) and [`opportunity-scoring.md`](opportunity-scoring.md).
 Permissions reuse `analysis.view` / `analysis.run` / `ai.run`; catalog edits require `settings.manage`.
+
+## Discovery: search modal (cities, business type, map)
+- **Cities**: `discovery_cities` (reference data, not wiped by `app:reset-lead-data`) is seeded by `DiscoveryCitySeeder` from
+  `app/Modules/Discovery/Database/Data/cities.csv.gz`: Italy, Spain and Bolivia, local names + region + coordinates
+  (GeoNames cities500 + Bolivian administrative seats, © GeoNames, CC BY 4.0). `GET /api/v1/discovery/cities?country=IT&q=rom`.
+  Seed/refresh: `php artisan db:seed --class='App\Modules\Discovery\Database\Seeders\DiscoveryCitySeeder' --force` (idempotent).
+  Countries without seeded cities keep a free-text city.
+- **Type of business**: one searchable field; a value from `config('discovery.categories')` (Google "Table A" types) is sent
+  as `category` (`includedType`), anything typed by the user is sent as free-text `query`. Default: Settings › Discovery.
+- **Map**: Leaflet + OpenStreetMap tiles (no browser API key). Choosing a city centres the circle (radius by population,
+  `discovery.default_radius_meters`), clicking/dragging moves it, the slider changes the radius. With a centre, Text Search uses
+  `locationRestriction` (circle's bounding box) and `GooglePlacesAdapter::map()` drops places outside the circle
+  ("Outside the search radius"). "Search type" and "Min. rating" were removed from the UI (the API still accepts them).

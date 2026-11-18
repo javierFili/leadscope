@@ -15,8 +15,17 @@ use App\Modules\Leads\Domain\DTOs\CompanyData;
 /** Discovery through Google Places API (New): Text Search (paginated) and Nearby Search. */
 class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistencePolicy
 {
-    /** Google place types accepted as includedType for Text/Nearby search. */
-    private const SUPPORTED_TYPES = ['restaurant', 'pizza_restaurant', 'cafe', 'bar', 'bakery', 'hotel', 'dentist', 'lawyer', 'beauty_salon', 'gym'];
+    /** Google place types accepted as includedType: the keys of config('discovery.categories'). */
+    private function isSupportedType(?string $category): bool
+    {
+        return $category !== null && array_key_exists($category, (array) config('discovery.categories'));
+    }
+
+    /** Nearby Search returns at most 20 places per request (no pagination). */
+    private const NEARBY_PAGE = 20;
+
+    /** "All types": when the circle is saturated it is split into 6 smaller circles around the centre. */
+    private const SUB_AREA_ANGLES = [0, 60, 120, 180, 240, 300];
 
     public function __construct(private readonly GooglePlacesClient $client) {}
 
@@ -36,7 +45,7 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
             'max_results' => (int) config('google_places.max_results_per_query', 60),
             'page_size' => (int) config('google_places.page_size', 20),
             'returns_email' => false,
-            'categories' => self::SUPPORTED_TYPES,
+            'categories' => array_keys((array) config('discovery.categories')),
         ];
     }
 
@@ -56,8 +65,13 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
         return $this->client->isConfigured();
     }
 
-    public function estimatedRequests(int $maxResults): int
+    public function estimatedRequests(int $maxResults, ?DiscoveryCriteria $criteria = null): int
     {
+        if ($criteria?->allTypes()) {
+            // One Nearby Search (max 20 places) + up to 6 sub-areas when the zone is saturated.
+            return $maxResults <= self::NEARBY_PAGE ? 1 : 1 + count(self::SUB_AREA_ANGLES);
+        }
+
         return (int) ceil(min($maxResults, $this->persistencePolicy()->maxResultsPerSearch) / (int) config('google_places.page_size', 20));
     }
 
@@ -65,6 +79,14 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
     {
         $this->client->ensureAvailable();
         $max = min($criteria->maxResults, $this->persistencePolicy()->maxResultsPerSearch);
+
+        if ($criteria->allTypes()) {
+            if (! $this->hasCircle($criteria)) {
+                throw new \InvalidArgumentException('Searching all types of business needs a point on the map.');
+            }
+
+            return $this->nearbyAllTypes($criteria, $max);
+        }
 
         return $criteria->mode === 'nearby' && $criteria->latitude !== null && $criteria->longitude !== null
             ? $this->nearby($criteria, min($max, 20))
@@ -88,10 +110,12 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
                 'languageCode' => $criteria->language,
                 'regionCode' => $criteria->country,
                 'pageSize' => min($pageSize, $max - count($places)),
-                'includedType' => in_array($criteria->category, self::SUPPORTED_TYPES, true) ? $criteria->category : null,
+                'includedType' => $this->isSupportedType($criteria->category) ? $criteria->category : null,
                 'minRating' => isset($criteria->filters['min_rating']) ? (float) $criteria->filters['min_rating'] : null,
                 'pageToken' => $pageToken,
-                'locationBias' => $this->circle($criteria),
+                // With a centre + radius the search is restricted to the circle's bounding box and
+                // results outside the circle are discarded in map(); otherwise it is a plain text search.
+                'locationRestriction' => $this->boundingBox($criteria),
             ], fn ($v) => $v !== null && $v !== '');
 
             $started = hrtime(true);
@@ -122,10 +146,70 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
         return new DiscoveryResult(array_values(array_slice($places, 0, $max, true)), $queries, $filtered, $partial);
     }
 
+    /**
+     * Every configured business type inside the circle. One request returns the 20 most relevant places;
+     * if it is full, the circle is covered by 6 smaller circles (results are de-duplicated and still
+     * filtered by the main radius in map()) until $max places are collected.
+     */
+    private function nearbyAllTypes(DiscoveryCriteria $criteria, int $max): DiscoveryResult
+    {
+        $r = $this->radius($criteria);
+        $areas = [[$criteria->latitude, $criteria->longitude, $r]];
+        foreach (self::SUB_AREA_ANGLES as $deg) {
+            $dLat = ($r / 2) * cos(deg2rad($deg)) / 111_320;
+            $dLng = ($r / 2) * sin(deg2rad($deg)) / (111_320 * max(0.01, cos(deg2rad($criteria->latitude))));
+            $areas[] = [$criteria->latitude + $dLat, $criteria->longitude + $dLng, $r * 0.62]; // 0.62 r: no gaps at the edge
+        }
+
+        $places = [];
+        $filtered = [];
+        $queries = [];
+        $partial = false;
+        foreach ($areas as $i => [$lat, $lng, $radius]) {
+            $body = [
+                'includedTypes' => array_keys((array) config('discovery.categories')),
+                'maxResultCount' => self::NEARBY_PAGE,
+                'languageCode' => $criteria->language,
+                'regionCode' => $criteria->country,
+                'locationRestriction' => ['circle' => ['center' => ['latitude' => $lat, 'longitude' => $lng], 'radius' => (float) $radius]],
+            ];
+            $started = hrtime(true);
+            try {
+                $json = $this->client->nearbySearch($body);
+            } catch (IntegrationException $e) {
+                $queries[] = $this->queryLog('nearby_search', $body, $i + 1, 0, false, $e->getMessage(), $started);
+                if ($i === 0) {
+                    throw $e;
+                }
+                $partial = true;
+                break;
+            }
+            $raw = $json['places'] ?? [];
+            $queries[] = $this->queryLog('nearby_search', $body, $i + 1, count($raw), true, null, $started);
+            foreach ($raw as $place) {
+                if (isset($places[(string) ($place['id'] ?? '')])) {
+                    continue;
+                }
+                [$mapped, $reason] = $this->map($place, $criteria);
+                if ($mapped) {
+                    $places[$mapped->externalId] = $mapped;
+                } elseif ($reason) {
+                    $filtered[(string) ($place['id'] ?? '')] = ['external_id' => (string) ($place['id'] ?? ''), 'name' => (string) ($place['displayName']['text'] ?? ''), 'reason' => $reason];
+                }
+            }
+            // Fewer than a full page in the whole circle: there is nothing else to find.
+            if (($i === 0 && count($raw) < self::NEARBY_PAGE) || count($places) >= $max) {
+                break;
+            }
+        }
+
+        return new DiscoveryResult(array_values(array_slice($places, 0, $max, true)), $queries, array_values($filtered), $partial);
+    }
+
     private function nearby(DiscoveryCriteria $criteria, int $max): DiscoveryResult
     {
         $body = array_filter([
-            'includedTypes' => in_array($criteria->category, self::SUPPORTED_TYPES, true) ? [$criteria->category] : null,
+            'includedTypes' => $this->isSupportedType($criteria->category) ? [$criteria->category] : null,
             'maxResultCount' => $max,
             'languageCode' => $criteria->language,
             'regionCode' => $criteria->country,
@@ -151,9 +235,47 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
     private function textQuery(DiscoveryCriteria $criteria): string
     {
         $what = $criteria->query ?: (config("discovery.categories.{$criteria->category}") ?? $criteria->category ?? 'business');
+        if ($this->hasCircle($criteria)) {
+            // The map circle already sets the place: city/country in the text would fight the restriction.
+            return trim(implode(' ', array_filter([$what, $criteria->area])));
+        }
         $country = config("discovery.countries.{$criteria->country}") ?? $criteria->country;
 
         return trim(implode(' ', array_filter([$what, $criteria->area, $criteria->city, $country])));
+    }
+
+    private function hasCircle(DiscoveryCriteria $criteria): bool
+    {
+        return $criteria->latitude !== null && $criteria->longitude !== null;
+    }
+
+    private function radius(DiscoveryCriteria $criteria): float
+    {
+        return (float) min((int) config('discovery.max_radius_meters', 50000), max(100, $criteria->radiusMeters ?? 2000));
+    }
+
+    /** Text Search only accepts a rectangle as locationRestriction: the square that contains the circle. */
+    private function boundingBox(DiscoveryCriteria $criteria): ?array
+    {
+        if (! $this->hasCircle($criteria)) {
+            return null;
+        }
+        $r = $this->radius($criteria);
+        $dLat = $r / 111_320;
+        $dLng = $r / (111_320 * max(0.01, cos(deg2rad($criteria->latitude))));
+
+        return ['rectangle' => [
+            'low' => ['latitude' => max(-90, $criteria->latitude - $dLat), 'longitude' => max(-180, $criteria->longitude - $dLng)],
+            'high' => ['latitude' => min(90, $criteria->latitude + $dLat), 'longitude' => min(180, $criteria->longitude + $dLng)],
+        ]];
+    }
+
+    /** Great-circle distance in metres. */
+    public static function distanceMeters(float $lat1, float $lng1, float $lat2, float $lng2): float
+    {
+        $a = sin(deg2rad($lat2 - $lat1) / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin(deg2rad($lng2 - $lng1) / 2) ** 2;
+
+        return 6_371_000 * 2 * atan2(sqrt($a), sqrt(1 - $a));
     }
 
     private function circle(DiscoveryCriteria $criteria): ?array
@@ -164,7 +286,7 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
 
         return ['circle' => [
             'center' => ['latitude' => $criteria->latitude, 'longitude' => $criteria->longitude],
-            'radius' => (float) min(50000, max(100, $criteria->radiusMeters ?? 2000)),
+            'radius' => $this->radius($criteria),
         ]];
     }
 
@@ -186,6 +308,10 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
         if (! empty($criteria->filters['only_with_website']) && empty($place['websiteUri'])) {
             return [null, 'No website (filter)'];
         }
+        if ($this->hasCircle($criteria) && isset($place['location']['latitude'], $place['location']['longitude'])
+            && self::distanceMeters($criteria->latitude, $criteria->longitude, (float) $place['location']['latitude'], (float) $place['location']['longitude']) > $this->radius($criteria)) {
+            return [null, 'Outside the search radius'];
+        }
 
         $components = [];
         foreach ($place['addressComponents'] ?? [] as $component) {
@@ -198,7 +324,7 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
 
         $company = new CompanyData(
             name: $name,
-            businessCategory: $place['primaryType'] ?? $criteria->category,
+            businessCategory: $place['primaryType'] ?? ($criteria->allTypes() ? null : $criteria->category),
             website: $place['websiteUri'] ?? null,
             phone: $place['internationalPhoneNumber'] ?? $place['nationalPhoneNumber'] ?? null,
             formattedAddress: $place['formattedAddress'] ?? null,
