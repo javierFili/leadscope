@@ -33,7 +33,8 @@ class CommercialEvidenceContributor implements EvidenceContributor
                 'evidence_refs' => array_values(array_unique(array_map(fn ($e) => $e['ref'], $s->evidence))),
             ])->all(),
             'recommended_services' => $a->services->map(fn ($s) => ['service_code' => $s->code, 'name' => $s->name, 'from_signals' => $s->signal_codes])->all(),
-            'contactability_note' => 'Finding a contact channel does not authorize sending marketing: GDPR and art. 130 of the Italian Privacy Code require a documented legal basis.',
-        ], $a->signals->map(fn ($s) => "signal.{$s->code}")->all(), array_map(fn ($c) => "Opportunity signal {$c}: insufficient data", $a->inputs['insufficient_data'] ?? []), ['opportunity_analysis_id' => $a->id]);
+        ] + ((bool) settings('email.require_legal_basis', config('compliance.require_legal_basis'))
+            ? ['contactability_note' => 'Finding a contact channel does not authorize sending marketing: GDPR and art. 130 of the Italian Privacy Code require a documented legal basis.']
+            : []), $a->signals->map(fn ($s) => "signal.{$s->code}")->all(), array_map(fn ($c) => "Opportunity signal {$c}: insufficient data", $a->inputs['insufficient_data'] ?? []), ['opportunity_analysis_id' => $a->id]);
     }
 }

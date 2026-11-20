@@ -34,6 +34,10 @@ final class SettingsDefinition
                 'effort' => ['default' => config('anthropic.effort'), 'rules' => ['required', 'in:low,medium,high,xhigh,max']],
                 'auto_run_after_website_analysis' => ['default' => true, 'rules' => ['boolean']],
                 'output_language' => ['default' => 'it', 'rules' => ['required', 'in:it,en,es']],
+                // Second AI pass: a marketing specialist reviews and rewrites each new email draft.
+                'email_marketing_review' => ['default' => true, 'rules' => ['boolean']],
+                // What the sender offers; the email AI may present these services (never prices/results).
+                'agency_services' => ['default' => "- Realizzazione e rifacimento di siti web moderni, veloci e ottimizzati per smartphone\n- Sicurezza del sito: HTTPS e certificati, intestazioni di sicurezza, aggiornamenti e manutenzione\n- Presenza online: SEO locale, scheda Google Business Profile, gestione recensioni e social media\n- Agenti e chatbot con intelligenza artificiale per automatizzare i processi: risposte ai clienti 24/7, prenotazioni, richieste di preventivo, domande frequenti", 'rules' => ['nullable', 'string', 'max:3000']],
             ],
             'website_analysis' => [
                 'strategy_mobile' => ['default' => true, 'rules' => ['boolean']],

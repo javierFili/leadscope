@@ -289,6 +289,69 @@ class EmailWorkflowTest extends TestCase
         $this->assertSame('ai:shorter', $draft->versions()->first()->change_source);
     }
 
+    public function test_new_ai_email_is_rewritten_by_the_marketing_review(): void
+    {
+        Queue::fake();
+        $draft = $this->openDraft();
+        $uuid = $this->postJson("/api/v1/email-drafts/{$draft->uuid}/assistant", ['action' => 'generate'])->assertStatus(202)->json('data.uuid');
+        $ai = AiAnalysis::where('uuid', $uuid)->first();
+        $this->assertTrue($ai->context['marketing_review']);
+        $this->assertStringContainsString('chatbot', $ai->context['agency_services']);
+
+        $reviewed = ['subject' => 'Più clienti per Trattoria, con meno lavoro'] + self::aiEmail();
+        Http::fakeSequence('api.anthropic.com/*')
+            ->push(self::claudeMessage(self::aiEmail()))
+            ->push(self::claudeMessage($reviewed));
+        (new RunAiAnalysisJob($ai->id))->handle(app(AiAnalysisRunner::class));
+
+        $requests = Http::recorded()->map(fn ($pair) => $pair[0]->data());
+        $this->assertCount(2, $requests);
+        $this->assertStringContainsString('sender_services', $requests[0]['messages'][0]['content']);
+        $this->assertStringContainsString('marketing specialist', json_encode($requests[1]['system']));
+        $this->assertStringContainsString('draft_to_review', $requests[1]['messages'][0]['content']);
+        $this->assertStringContainsString('Alcune osservazioni sul sito di Trattoria', $requests[1]['messages'][0]['content']);
+
+        $ai->refresh();
+        $this->assertSame('completed', $ai->status->value);
+        $this->assertSame([4200, 1280], [$ai->input_tokens, $ai->output_tokens]);
+        $this->assertSame('Alcune osservazioni sul sito di Trattoria', $ai->result->result['first_draft']['subject']);
+        $this->postJson("/api/v1/email-drafts/{$draft->uuid}/assistant/{$uuid}/apply")->assertOk()->assertJsonPath('data.subject', 'Più clienti per Trattoria, con meno lavoro');
+    }
+
+    public function test_invalid_marketing_review_falls_back_to_the_first_draft(): void
+    {
+        Queue::fake();
+        $draft = $this->openDraft();
+        $uuid = $this->postJson("/api/v1/email-drafts/{$draft->uuid}/assistant", ['action' => 'regenerate'])->json('data.uuid');
+        Http::fakeSequence('api.anthropic.com/*')
+            ->push(self::claudeMessage(self::aiEmail()))
+            ->push(self::claudeMessage(self::aiEmail(' Scriveteci a commerciale@inventato.example')));
+        $ai = AiAnalysis::where('uuid', $uuid)->first();
+        (new RunAiAnalysisJob($ai->id))->handle(app(AiAnalysisRunner::class));
+
+        $ai->refresh();
+        $this->assertSame('completed', $ai->status->value);
+        $this->assertSame('abbiamo analizzato il vostro sito.', $ai->result->result['introduction']);
+        $this->assertArrayNotHasKey('first_draft', $ai->result->result);
+        $this->assertStringContainsString('marketing review could not be applied', $ai->result->result['warnings'][0]);
+    }
+
+    public function test_marketing_review_is_skipped_when_disabled_or_for_edits(): void
+    {
+        Queue::fake();
+        $draft = $this->openDraft();
+        app(SettingsRepository::class)->updateGroup('ai', ['email_marketing_review' => false]);
+        $generate = $this->postJson("/api/v1/email-drafts/{$draft->uuid}/assistant", ['action' => 'generate'])->json('data.uuid');
+        app(SettingsRepository::class)->updateGroup('ai', ['email_marketing_review' => true]);
+        $shorter = $this->postJson("/api/v1/email-drafts/{$draft->uuid}/assistant", ['action' => 'shorter'])->json('data.uuid');
+
+        Http::fake(['api.anthropic.com/*' => Http::response(self::claudeMessage(self::aiEmail()))]);
+        foreach ([$generate, $shorter] as $uuid) {
+            (new RunAiAnalysisJob(AiAnalysis::where('uuid', $uuid)->value('id')))->handle(app(AiAnalysisRunner::class));
+        }
+        Http::assertSentCount(2);
+    }
+
     public function test_ai_email_with_invented_contact_data_is_rejected(): void
     {
         Queue::fake();

@@ -33,6 +33,8 @@ class AiEmailAssistant
             'sender_name' => settings('email.sender_name') ?: null,
             'sender_company' => settings('email.sender_company') ?: null,
             'reply_to' => settings('email.reply_to') ?: null,
+            'agency_services' => settings('ai.agency_services') ?: null,
+            'marketing_review' => (bool) settings('ai.email_marketing_review', true),
         ]);
     }
 

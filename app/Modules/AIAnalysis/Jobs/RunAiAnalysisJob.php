@@ -19,7 +19,8 @@ class RunAiAnalysisJob implements ShouldQueue
 
     public int $tries = 3;
 
-    public int $timeout = 175;
+    // Below DB_QUEUE_RETRY_AFTER (300): an email may need two Claude calls (draft + marketing review).
+    public int $timeout = 280;
 
     public function __construct(public readonly int $aiAnalysisId)
     {

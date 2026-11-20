@@ -341,6 +341,7 @@ const canSend = computed(() => can('emails.send') && ['approved', 'eligible_for_
               <component :is="ai.status === 'failed' ? CircleX : ai.status === 'completed' ? CircleCheck : RefreshCw" :class="{ spin: !['failed', 'completed'].includes(ai.status) }" />
               <div class="flex-grow-1">
                 <template v-if="ai.status === 'completed'"><strong>{{ $t('Proposal ready:') }}</strong> “{{ ai.result.subject }}”
+                  <div v-if="ai.result.first_draft" class="fs-2xs mt-1">{{ $t('Reviewed and rewritten by the AI marketing specialist.') }}</div>
                   <div v-if="ai.result.warnings?.length" class="mt-1">{{ ai.result.warnings.join(' ') }}</div>
                   <div class="d-flex gap-2 mt-2"><button class="btn btn-primary btn-sm" @click="applyAi">{{ $t('Apply to editor') }}</button><button class="btn btn-white btn-sm" @click="Object.assign(ai, { uuid: null, status: null })">{{ $t('Discard') }}</button></div></template>
                 <template v-else-if="ai.status === 'failed'">{{ ai.error }}</template>

@@ -2,6 +2,7 @@
 
 namespace App\Modules\AIAnalysis\Application\Services;
 
+use App\Modules\AIAnalysis\Domain\Contracts\RefinableDefinition;
 use App\Modules\AIAnalysis\Domain\Enums\AiAnalysisStatus;
 use App\Modules\AIAnalysis\Domain\Enums\AiAnalysisType;
 use App\Modules\AIAnalysis\Domain\Models\AiAnalysis;
@@ -11,6 +12,8 @@ use App\Modules\Core\Application\Services\ProcessTracker;
 use App\Modules\Core\Domain\Models\TrackedProcess;
 use App\Modules\Integrations\Domain\Contracts\StructuredGeneratorInterface;
 use App\Modules\Integrations\Domain\DTOs\StructuredGenerationRequest;
+use App\Modules\Integrations\Domain\DTOs\StructuredGenerationResult;
+use App\Modules\Integrations\Domain\Exceptions\IntegrationException;
 use App\Modules\Integrations\Domain\Exceptions\ProviderResponseException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -57,8 +60,12 @@ class AiAnalysisRunner
         if ($checked['errors']) {
             throw ProviderResponseException::invalid($this->generator->providerName(), implode(' ', $checked['errors']));
         }
+        $usage = ['input' => $result->inputTokens, 'output' => $result->outputTokens, 'duration' => $result->durationMs];
+        if ($definition instanceof RefinableDefinition && $definition->needsRefinement($context)) {
+            [$result, $checked] = $this->refine($definition, $package, $context, $result, $checked, $usage);
+        }
 
-        DB::transaction(function () use ($ai, $result, $checked) {
+        DB::transaction(function () use ($ai, $result, $checked, $usage) {
             $ai->result()->updateOrCreate([], [
                 'result' => $checked['result'],
                 'discarded_items' => $checked['discarded'] ?: null,
@@ -76,18 +83,59 @@ class AiAnalysisRunner
                 }
             }
             $ai->update([
-                'status' => AiAnalysisStatus::Completed, 'model' => $result->model, 'input_tokens' => $result->inputTokens,
-                'output_tokens' => $result->outputTokens, 'stop_reason' => $result->stopReason, 'served_by_fallback' => $result->servedByFallback,
-                'duration_ms' => $result->durationMs, 'finished_at' => now(), 'error_message' => null,
+                'status' => AiAnalysisStatus::Completed, 'model' => $result->model, 'input_tokens' => $usage['input'],
+                'output_tokens' => $usage['output'], 'stop_reason' => $result->stopReason, 'served_by_fallback' => $result->servedByFallback,
+                'duration_ms' => $usage['duration'], 'finished_at' => now(), 'error_message' => null,
             ]);
         });
 
         $discarded = count($checked['discarded']);
         $this->tracker->complete($process, $discarded ? ':count unsupported item(s) discarded' : null, ['count' => $discarded]);
-        $this->activity->log('AIAnalysis', 'ai.completed', $discarded ? 'AI :type completed (:count unsupported item(s) discarded)' : 'AI :type completed', 'ai_analysis', $ai->id, $ai->company_id, ['model' => $result->model, 'tokens' => [$result->inputTokens, $result->outputTokens]], $ai->requested_by, replace: ['type' => ['t' => $ai->type->label()], 'count' => $discarded]);
-        Log::channel('ai')->info('ai.completed', ['ai' => $ai->uuid, 'type' => $ai->type->value, 'model' => $result->model, 'input_tokens' => $result->inputTokens, 'output_tokens' => $result->outputTokens, 'discarded' => $discarded]);
+        $this->activity->log('AIAnalysis', 'ai.completed', $discarded ? 'AI :type completed (:count unsupported item(s) discarded)' : 'AI :type completed', 'ai_analysis', $ai->id, $ai->company_id, ['model' => $result->model, 'tokens' => [$usage['input'], $usage['output']]], $ai->requested_by, replace: ['type' => ['t' => $ai->type->label()], 'count' => $discarded]);
+        Log::channel('ai')->info('ai.completed', ['ai' => $ai->uuid, 'type' => $ai->type->value, 'model' => $result->model, 'input_tokens' => $usage['input'], 'output_tokens' => $usage['output'], 'discarded' => $discarded]);
 
         AiAnalysisCompleted::dispatch($ai->fresh(['result']));
+    }
+
+    /**
+     * Second pass (e.g. marketing review of an email): same schema and evidence,
+     * same post-validation. The first draft is kept in the result for audit; if the
+     * review fails or does not validate, the first draft is used with a warning.
+     *
+     * @param  array{input: int, output: int, duration: int}  $usage  accumulated in place
+     * @return array{0: StructuredGenerationResult, 1: array}
+     */
+    private function refine(RefinableDefinition $definition, EvidencePackage $package, array $context, StructuredGenerationResult $first, array $firstChecked, array &$usage): array
+    {
+        $fallback = function (string $reason) use ($first, $firstChecked) {
+            Log::channel('ai')->warning('ai.refinement_skipped', ['reason' => $reason]);
+            $firstChecked['result']['warnings'] = array_values(array_merge($firstChecked['result']['warnings'] ?? [], ['The marketing review could not be applied; this is the first draft. ('.mb_substr($reason, 0, 200).')']));
+
+            return [$first, $firstChecked];
+        };
+
+        try {
+            $second = $this->generator->generate(new StructuredGenerationRequest(
+                system: $definition->refinementSystemPrompt(),
+                prompt: $definition->buildRefinementPrompt($package, $context, $firstChecked['result']),
+                schema: $definition->schema(),
+                operation: $definition->type().'_refinement',
+            ));
+        } catch (IntegrationException $e) {
+            return $fallback($e->getMessage());
+        }
+        $usage['input'] += $second->inputTokens;
+        $usage['output'] += $second->outputTokens;
+        $usage['duration'] += $second->durationMs;
+
+        $checked = $definition->postValidate($second->data, $package, $context);
+        if ($checked['errors']) {
+            return $fallback(implode(' ', $checked['errors']));
+        }
+        $checked['result']['first_draft'] = $firstChecked['result'];
+        $checked['discarded'] = array_merge($firstChecked['discarded'], $checked['discarded']);
+
+        return [$second, $checked];
     }
 
     public function fail(AiAnalysis $ai, ?TrackedProcess $process, string $error): void

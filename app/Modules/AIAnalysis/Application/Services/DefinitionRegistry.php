@@ -9,6 +9,7 @@ use App\Modules\AIAnalysis\Application\Definitions\EmailGenerationDefinition;
 use App\Modules\AIAnalysis\Application\Definitions\ExecutiveSummaryDefinition;
 use App\Modules\AIAnalysis\Application\Definitions\WebsiteFindingsDefinition;
 use App\Modules\AIAnalysis\Domain\Contracts\AnalysisDefinition;
+use App\Modules\AIAnalysis\Domain\Contracts\RefinableDefinition;
 use App\Modules\AIAnalysis\Domain\Models\AiPromptVersion;
 use InvalidArgumentException;
 use LogicException;
@@ -45,7 +46,11 @@ class DefinitionRegistry
     /** Persists (or returns) the prompt version; refuses silent changes without a version bump. */
     public function register(AnalysisDefinition $d): AiPromptVersion
     {
-        $checksum = hash('sha256', $d->systemPrompt()."\n".$d->userTemplate()."\n".json_encode($d->schema()));
+        // A refinement (second pass) prompt is versioned together with the main one.
+        $system = $d instanceof RefinableDefinition
+            ? $d->systemPrompt()."\n\n--- refinement pass ---\n".$d->refinementSystemPrompt()
+            : $d->systemPrompt();
+        $checksum = hash('sha256', $system."\n".$d->userTemplate()."\n".json_encode($d->schema()));
         $existing = AiPromptVersion::query()->where('type', $d->type())->where('version', $d->version())->first();
         if ($existing) {
             if ($existing->checksum !== $checksum) {
@@ -59,7 +64,7 @@ class DefinitionRegistry
 
         return AiPromptVersion::create([
             'type' => $d->type(), 'version' => $d->version(), 'schema_version' => $d->schemaVersion(),
-            'system_prompt' => $d->systemPrompt(), 'user_template' => $d->userTemplate(), 'schema' => $d->schema(),
+            'system_prompt' => $system, 'user_template' => $d->userTemplate(), 'schema' => $d->schema(),
             'checksum' => $checksum, 'is_active' => true,
         ]);
     }

@@ -73,7 +73,7 @@ class EvidencePackageBuilder
                 ];
             }
             $signals = $e['signals'];
-            foreach (['https', 'hsts', 'tel_links', 'mailto_links', 'forms', 'contact_page_link', 'booking_link', 'viewport_meta'] as $s) {
+            foreach (['https', 'hsts', 'http_redirects_to_https', 'content_security_policy', 'frame_protection', 'x_content_type_options', 'tel_links', 'mailto_links', 'whatsapp_link', 'forms', 'contact_page_link', 'booking_link', 'viewport_meta'] as $s) {
                 if (array_key_exists($s, $signals)) {
                     $refs[] = "signals.{$s}";
                 }

@@ -2121,5 +2121,10 @@
     "All types of business": "Tutti i tipi di attività",
     ":count types": ":count tipi",
     "Choose a point on the map to search all types of business.": "Scegli un punto sulla mappa per cercare tutti i tipi di attività.",
-    "Every business type in the list, inside the map circle. Uses up to 7 provider requests when the area is busy.": "Tutti i tipi di attività della lista, dentro il cerchio della mappa. Usa fino a 7 richieste al provider se la zona è molto popolata."
+    "Every business type in the list, inside the map circle. Uses up to 7 provider requests when the area is busy.": "Tutti i tipi di attività della lista, dentro il cerchio della mappa. Usa fino a 7 richieste al provider se la zona è molto popolata.",
+    "Marketing review of AI emails (second pass)": "Revisione marketing delle email IA (secondo passaggio)",
+    "After the first draft, an AI marketing specialist rewrites it to be clearer and more attractive, without adding data. Doubles the AI cost of each new email.": "Dopo la prima bozza, uno specialista di marketing IA la riscrive per renderla più chiara e attraente, senza aggiungere dati. Raddoppia il costo IA di ogni nuova email.",
+    "Services we offer (used by the email AI)": "Servizi che offriamo (usati dall'IA delle email)",
+    "One service per line. The AI may present them in emails but never invents prices, clients or results.": "Un servizio per riga. L'IA può presentarli nelle email ma non inventa mai prezzi, clienti o risultati.",
+    "Reviewed and rewritten by the AI marketing specialist.": "Rivista e riscritta dallo specialista di marketing IA."
 }
