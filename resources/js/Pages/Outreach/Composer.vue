@@ -98,6 +98,31 @@ function chooseContact(e) {
     form.company_contact_id = c?.id ?? null;
     form.to_email = c?.email ?? '';
 }
+// Inline "add email" when the company has no recorded email: same endpoint (and provenance) as the lead's Business tab.
+const newContact = reactive({ value: '', source: 'manual', source_reference: '' });
+const newContactErrors = ref({});
+const addingContact = ref(false);
+async function addEmail() {
+    newContactErrors.value = {};
+    addingContact.value = true;
+    try {
+        const { data } = await http.post(`/companies/${props.company.uuid}/contacts`, {
+            type: 'email', value: newContact.value, source: newContact.source, source_reference: newContact.source_reference || null, is_primary: true,
+        });
+        const email = newContact.value;
+        Object.assign(newContact, { value: '', source_reference: '' });
+        await refreshMeta();
+        const added = draft.value.contacts.find((c) => c.id === data.data?.id) ?? draft.value.contacts.find((c) => c.email === email.toLowerCase());
+        form.company_contact_id = added?.id ?? null;
+        form.to_email = added?.email ?? email;
+        toast.success(t('Contact added'), t('Set as recipient: :email', { email: form.to_email }));
+    } catch (e) {
+        newContactErrors.value = e.response?.data?.errors ?? {};
+        toast.error(t('Contact not added'), errorMessage(e));
+    } finally {
+        addingContact.value = false;
+    }
+}
 function insertVariable(key) { editor.value?.insertHtml(`{{${key}}}`); }
 function insertSignature() { if (props.sender.signature_html) editor.value?.insertHtml(props.sender.signature_html); else toast.info(t('No signature configured'), t('Set it in Settings › Email.')); }
 
@@ -277,6 +302,16 @@ const canSend = computed(() => can('emails.send') && ['approved', 'eligible_for_
                 <option value="">{{ $t('— Choose a recorded contact —') }}</option>
                 <option v-for="c in draft.contacts" :key="c.id" :value="c.id">{{ c.email }}{{ c.verified ? ' ✓' : '' }}</option>
               </select>
+              <form v-else-if="editable && can('leads.update')" class="new-contact" novalidate @submit.prevent="addEmail">
+                <div class="fs-2xs text-2 mb-2"><TriangleAlert style="width:13px" /> {{ $t('No email recorded. Add it here: it is saved as a company contact with its source and used as recipient.') }}</div>
+                <input id="to" v-model.trim="newContact.value" type="email" class="form-control form-control-sm mb-2" :class="{ 'is-invalid': newContactErrors.value }" placeholder="nome@azienda.it" autocomplete="off">
+                <div v-if="newContactErrors.value" class="invalid-feedback d-block mb-2">{{ newContactErrors.value[0] }}</div>
+                <div class="d-flex gap-2 mb-2">
+                  <select v-model="newContact.source" class="form-select form-select-sm" :aria-label="$t('Source')" style="max-width:45%"><option value="manual">{{ $t('Manual') }}</option><option value="website">{{ $t('Company website') }}</option><option value="phone_call">{{ $t('Phone call') }}</option><option value="business_card">{{ $t('Business card') }}</option></select>
+                  <input v-model.trim="newContact.source_reference" class="form-control form-control-sm" :aria-label="$t('Where exactly? (evidence)')" :placeholder="$t('Where exactly? (evidence)')">
+                </div>
+                <button class="btn btn-primary btn-sm" type="submit" :disabled="!newContact.value || addingContact"><Check />{{ $t('Save and use as recipient') }}</button>
+              </form>
               <div v-else class="callout warning"><TriangleAlert /><div>{{ $t('No email recorded.') }} <Link class="link" :href="`/leads/${company.uuid}?tab=business`">{{ $t('Add a contact with its source') }}</Link>.</div></div>
               <div v-if="contact" class="fs-2xs text-2 mt-1">{{ $t('Source: :source', { source: contact.source }) }}<template v-if="contact.source_reference"> — {{ contact.source_reference }}</template></div>
             </div>

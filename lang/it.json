@@ -2126,5 +2126,8 @@
     "After the first draft, an AI marketing specialist rewrites it to be clearer and more attractive, without adding data. Doubles the AI cost of each new email.": "Dopo la prima bozza, uno specialista di marketing IA la riscrive per renderla più chiara e attraente, senza aggiungere dati. Raddoppia il costo IA di ogni nuova email.",
     "Services we offer (used by the email AI)": "Servizi che offriamo (usati dall'IA delle email)",
     "One service per line. The AI may present them in emails but never invents prices, clients or results.": "Un servizio per riga. L'IA può presentarli nelle email ma non inventa mai prezzi, clienti o risultati.",
-    "Reviewed and rewritten by the AI marketing specialist.": "Rivista e riscritta dallo specialista di marketing IA."
+    "Reviewed and rewritten by the AI marketing specialist.": "Rivista e riscritta dallo specialista di marketing IA.",
+    "No email recorded. Add it here: it is saved as a company contact with its source and used as recipient.": "Nessuna email registrata. Aggiungila qui: viene salvata come contatto dell'azienda con la sua fonte e usata come destinatario.",
+    "Save and use as recipient": "Salva e usa come destinatario",
+    "Set as recipient: :email": "Destinatario: :email"
 }
