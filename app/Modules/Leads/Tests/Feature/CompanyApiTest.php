@@ -2,6 +2,7 @@
 
 namespace App\Modules\Leads\Tests\Feature;
 
+use App\Modules\Core\Application\Services\ProcessTracker;
 use App\Modules\Core\Domain\Enums\Role;
 use App\Modules\Leads\Application\Services\CompanyService;
 use App\Modules\Leads\Domain\DTOs\CompanyData;
@@ -155,6 +156,28 @@ class CompanyApiTest extends TestCase
 
         $history = $this->getJson("/api/v1/companies/{$company->uuid}/history")->assertOk()->json('data.activity');
         $this->assertNotEmpty($history);
+    }
+
+    public function test_processes_lists_only_active_work_of_the_company(): void
+    {
+        $this->actingAsRole(Role::Reviewer);
+        $company = Company::factory()->create(['name' => 'Trattoria Uno']);
+        $other = Company::factory()->create();
+        $tracker = app(ProcessTracker::class);
+        $running = $tracker->start('WebsiteAnalysis', 'website_analysis', 'Website analysis: :name', companyId: $company->id, total: 4, labelParams: ['name' => $company->name]);
+        $tracker->running($running);
+        $tracker->advance($running, 2);
+        $tracker->start('AIAnalysis', 'executive_summary', 'AI summary', companyId: $company->id);
+        $tracker->complete($tracker->start('Reports', 'report_generation', 'Done report', companyId: $company->id));
+        $tracker->start('WebsiteAnalysis', 'website_analysis', 'Other company', companyId: $other->id);
+
+        $this->getJson("/api/v1/companies/{$company->uuid}/processes")->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.label', 'Website analysis: Trattoria Uno')
+            ->assertJsonPath('data.0.status', 'running')
+            ->assertJsonPath('data.0.progress.percent', 50)
+            ->assertJsonPath('data.1.status', 'queued')
+            ->assertJsonPath('data.1.progress.percent', null);
     }
 
     public function test_provider_upsert_rules(): void

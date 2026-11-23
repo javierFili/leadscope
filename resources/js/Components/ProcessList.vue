@@ -19,7 +19,7 @@ const icons = { running: Loader, completed: CircleCheck, failed: CircleX, queued
         </div>
         <div class="job-detail">{{ p.module }}<template v-if="p.error"> · <span class="text-danger">{{ p.error }}</span></template><template v-else-if="p.result"> · {{ p.result }}</template></div>
         <div class="d-flex align-items-center gap-2 mt-2">
-          <div class="progress flex-grow-1" :class="{ indeterminate: p.status === 'running' && p.progress.percent === null, striped: p.status === 'running' && p.progress.percent !== null }" style="height:6px">
+          <div class="progress flex-grow-1" :class="{ indeterminate: (p.status === 'running' && p.progress.percent === null) || p.status === 'queued', striped: p.status === 'running' && p.progress.percent !== null }" style="height:6px">
             <div class="progress-bar" :class="{ 'bg-success': p.status === 'completed', 'bg-danger': p.status === 'failed', 'bg-secondary': p.status === 'queued' }"
                  :style="{ width: `${p.progress.percent ?? (p.status === 'completed' ? 100 : p.status === 'running' ? 35 : 0)}%` }" />
           </div>

@@ -2129,5 +2129,12 @@
     "Reviewed and rewritten by the AI marketing specialist.": "Revisado y reescrito por el especialista de marketing IA.",
     "No email recorded. Add it here: it is saved as a company contact with its source and used as recipient.": "Sin email registrado. Añádelo aquí: se guarda como contacto de la empresa con su fuente y se usa como destinatario.",
     "Save and use as recipient": "Guardar y usar como destinatario",
-    "Set as recipient: :email": "Destinatario: :email"
+    "Set as recipient: :email": "Destinatario: :email",
+    "Analyzing this lead…": "Analizando este lead…",
+    ":count task(s) in progress": ":count tarea(s) en curso",
+    "This can take a few minutes. You can keep working: this page updates by itself when each step finishes.": "Puede tardar unos minutos. Puedes seguir trabajando: esta página se actualiza sola cuando termina cada paso.",
+    "This can take a few minutes.": "Puede tardar unos minutos.",
+    "A task has been waiting in the queue for more than a minute. Check that the queue worker is running (php artisan queue:work).": "Una tarea lleva más de un minuto esperando en la cola. Comprueba que el worker de colas está en marcha (php artisan queue:work).",
+    "Processing finished": "Procesamiento terminado",
+    "The results of this lead have been updated.": "Los resultados de este lead se han actualizado."
 }

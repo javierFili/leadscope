@@ -1,6 +1,6 @@
 <script setup>
 import { computed, inject, onMounted, ref } from 'vue';
-import { FileText, TriangleAlert, Lightbulb, Activity, Briefcase, Info, Check, Cpu, Star, MessageSquare, Send } from 'lucide-vue-next';
+import { FileText, TriangleAlert, Lightbulb, Activity, Briefcase, Info, Check, Cpu, Star, MessageSquare, Send, Loader } from 'lucide-vue-next';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import { usePermissions } from '@/composables/usePermissions';
 import { http, apiCall } from '@/utils/http';
@@ -15,6 +15,12 @@ const { can } = usePermissions();
 const summary = computed(() => state.ai?.latest?.executive_summary?.status === 'completed' ? state.ai.latest.executive_summary.result : null);
 const opportunities = computed(() => state.ai?.latest?.business_opportunities?.result?.opportunities ?? []);
 const findings = computed(() => (state.findings?.findings ?? []).slice(0, 4));
+// Overall progress of the running work: only measurable when every task reports steps (never an invented percentage).
+const overallPercent = computed(() => {
+    const ps = state.processes ?? [];
+    if (!ps.length || ps.some((p) => !p.progress.total)) return null;
+    return Math.round(ps.reduce((a, p) => a + p.progress.current, 0) / ps.reduce((a, p) => a + p.progress.total, 0) * 100);
+});
 const history = ref([]);
 const drafts = ref([]);
 const notes = ref([]);
@@ -113,6 +119,11 @@ async function addNote() {
           <ol class="stepper">
             <li v-for="(s, i) in steps" :key="s.label" class="step" :class="{ done: s.done, current: i === current }"><span class="s-dot"><Check v-if="s.done" /><template v-else>{{ i + 1 }}</template></span><span>{{ $t(s.label) }}</span></li>
           </ol>
+          <div v-if="state.processes?.length" class="mt-3" role="status">
+            <div class="d-flex justify-content-between fs-xs mb-1"><span><Loader class="spin" style="width:13px" /> {{ $t('Analyzing this lead…') }}</span><span class="text-2">{{ $t(':count task(s) in progress', { count: state.processes.length }) }}</span></div>
+            <div class="progress" :class="overallPercent === null ? 'indeterminate' : 'striped'" style="height:6px"><div class="progress-bar" :style="{ width: `${overallPercent ?? 35}%` }" /></div>
+            <div class="fs-2xs text-3 mt-1">{{ $t('This can take a few minutes.') }}</div>
+          </div>
           <dl class="kv compact mt-3">
             <dt>{{ $t('Email') }}</dt><dd><StatusBadge v-if="drafts[0]" :map="EMAIL_STATUS" :value="drafts[0].status" /><span v-else class="text-3">{{ $t('No draft') }}</span></dd>
             <dt>{{ $t('Next step') }}</dt><dd>{{ $t(nextStep) }}</dd>

@@ -1,13 +1,14 @@
 <script setup>
-import { computed, onMounted, provide, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import {
     ArrowLeft, ScanSearch, FileText, Mail, Pencil, Star, Utensils, MapPin, Globe, Phone, RefreshCw, MonitorSmartphone, Target,
-    LayoutGrid, Lightbulb, Building2, History, ChevronDown, Archive, Sparkles, Database, ShieldCheck, Receipt, Wrench, PlayCircle, FileChartColumn,
+    LayoutGrid, Lightbulb, Building2, History, ChevronDown, Archive, Sparkles, Database, ShieldCheck, Receipt, Wrench, PlayCircle, FileChartColumn, Loader, TriangleAlert,
 } from 'lucide-vue-next';
 import CompanyLogo from '@/Components/CompanyLogo.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import ScoreCard from '@/Components/ScoreCard.vue';
+import ProcessList from '@/Components/ProcessList.vue';
 import OverviewTab from './Partials/OverviewTab.vue';
 import AnalysisTab from './Partials/AnalysisTab.vue';
 import FindingsTab from './Partials/FindingsTab.vue';
@@ -21,6 +22,7 @@ import { usePermissions } from '@/composables/usePermissions';
 import { useLeadActions } from '@/composables/useLeadActions';
 import { usePolling } from '@/composables/usePolling';
 import { http, apiCall } from '@/utils/http';
+import { toast } from '@/composables/useToast';
 import { fmtRelative } from '@/utils/format';
 import { COMMERCIAL_STATUS, OPPORTUNITY_LEVEL } from '@/utils/labels';
 import { t } from '@/i18n';
@@ -51,15 +53,15 @@ function selectTab(key) {
 }
 
 // Shared data for all tabs (loaded in parallel, refreshed while work is running)
-const state = reactive({ scores: null, analyses: [], latest: null, ai: null, findings: null, reports: [], loading: true });
+const state = reactive({ scores: null, analyses: [], latest: null, ai: null, findings: null, reports: [], processes: [], loading: true });
 async function load() {
     const u = company.uuid;
     const get = (url) => http.get(url).then((r) => r.data.data).catch(() => null);
-    const [scores, analyses, ai, findings, reports] = await Promise.all([
+    const [scores, analyses, ai, findings, reports, processes] = await Promise.all([
         get(`/companies/${u}/scores`), get(`/companies/${u}/website-analyses`), can('analysis.view') ? get(`/companies/${u}/ai-analyses`) : null,
-        get(`/companies/${u}/findings`), can('reports.view') ? get(`/companies/${u}/reports`) : [],
+        get(`/companies/${u}/findings`), can('reports.view') ? get(`/companies/${u}/reports`) : [], get(`/companies/${u}/processes`),
     ]);
-    Object.assign(state, { scores, analyses: analyses ?? [], ai, findings, reports: reports ?? [] });
+    Object.assign(state, { scores, analyses: analyses ?? [], ai, findings, reports: reports ?? [], processes: processes ?? [] });
     state.latest = state.analyses[0] ? await get(`/website-analyses/${state.analyses[0].uuid}`) : null;
     state.loading = false;
 }
@@ -70,12 +72,23 @@ async function refreshCompany() {
 async function reload() { await Promise.all([load(), refreshCompany()]); }
 provide('lead', { company, state, reload });
 
-const busy = computed(() => ['queued', 'running'].includes(state.analyses[0]?.status)
+const busy = computed(() => state.processes.length > 0
+    || ['queued', 'running'].includes(state.analyses[0]?.status)
     || Object.values(state.ai?.latest ?? {}).some((a) => ['queued', 'running'].includes(a?.status))
     || state.reports.some((r) => ['queued', 'generating'].includes(r.status)));
 const poll = usePolling(reload, { interval: 4000, shouldContinue: () => busy.value });
 onMounted(async () => { await load(); if (busy.value) poll.start(); });
 function startPolling() { poll.start(); }
+
+// "Being analyzed" panel: every queued/running job of this lead with its progress.
+// When the last one finishes, the tabs are re-mounted so they show the new results.
+const now = ref(Date.now());
+const clock = setInterval(() => { now.value = Date.now(); }, 5000);
+onBeforeUnmount(() => clearInterval(clock));
+const stuckInQueue = computed(() => state.processes.some((p) => p.status === 'queued' && now.value - new Date(p.created_at).getTime() > 90_000));
+watch(() => state.processes.length, (n, before) => {
+    if (n === 0 && before > 0) { toast.success(t('Processing finished'), t('The results of this lead have been updated.')); tabKey.value++; refreshCompany(); }
+});
 
 async function runAnalysis() { if (await actions.analyze(company)) { await load(); startPolling(); } }
 async function runAi() {
@@ -145,6 +158,18 @@ const hasAnalysis = computed(() => state.analyses.some((a) => ['completed', 'par
       <Link v-if="can('leads.update')" class="btn btn-white" :href="`/leads/${company.uuid}/edit`"><Pencil />{{ $t('Edit') }}</Link>
       <button v-if="can('leads.favorite')" class="btn btn-white btn-icon" :class="{ 'is-fav': company.is_favorite }" :title="company.is_favorite ? $t('Remove from favorites') : $t('Add to favorites')" @click="actions.toggleFavorite(company)"><Star /></button>
       <button v-if="can('leads.delete')" class="btn btn-white btn-icon text-danger" :title="$t('Archive')" @click="actions.archive(company, () => router.visit('/leads'))"><Archive /></button>
+    </div>
+  </section>
+
+  <section v-if="state.processes.length" class="card lead-progress mb-3" role="status" aria-live="polite">
+    <div class="card-header">
+      <div class="card-title"><Loader class="spin" />{{ $t('Analyzing this lead…') }}</div>
+      <span class="fs-xs text-2">{{ $t(':count task(s) in progress', { count: state.processes.length }) }}</span>
+    </div>
+    <div class="card-body">
+      <p class="fs-xs text-2 mb-3">{{ $t('This can take a few minutes. You can keep working: this page updates by itself when each step finishes.') }}</p>
+      <div v-if="stuckInQueue" class="callout warning mb-3"><TriangleAlert /><div>{{ $t('A task has been waiting in the queue for more than a minute. Check that the queue worker is running (php artisan queue:work).') }}</div></div>
+      <ProcessList :processes="state.processes" />
     </div>
   </section>
 

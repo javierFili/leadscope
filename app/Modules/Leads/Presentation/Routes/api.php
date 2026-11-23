@@ -18,4 +18,5 @@ Route::post('companies/{company}/notes', [CompanyDetailsApiController::class, 's
 Route::post('companies/{company}/contacts', [CompanyDetailsApiController::class, 'storeContact'])->name('companies.contacts.store');
 Route::patch('companies/{company}/contacts/{contact}/verify', [CompanyDetailsApiController::class, 'verifyContact'])->name('companies.contacts.verify');
 Route::delete('companies/{company}/contacts/{contact}', [CompanyDetailsApiController::class, 'destroyContact'])->name('companies.contacts.destroy');
+Route::get('companies/{company}/processes', [CompanyDetailsApiController::class, 'processes'])->name('companies.processes');
 Route::get('companies/{company}/history', [CompanyDetailsApiController::class, 'history'])->name('companies.history');

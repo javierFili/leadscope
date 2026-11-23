@@ -4,6 +4,7 @@ namespace App\Modules\Leads\Presentation\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Core\Domain\Models\ActivityLog;
+use App\Modules\Core\Domain\Models\TrackedProcess;
 use App\Modules\Core\Presentation\Http\ApiResponse;
 use App\Modules\Leads\Application\Services\CompanyService;
 use App\Modules\Leads\Domain\Enums\ContactType;
@@ -13,7 +14,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
-/** Notes, contacts and history of a company file. */
+/** Notes, contacts, history and running background work of a company file. */
 class CompanyDetailsApiController extends Controller
 {
     public function __construct(private readonly CompanyService $service) {}
@@ -85,5 +86,23 @@ class CompanyDetailsApiController extends Controller
         ]);
 
         return ApiResponse::success(['activity' => $activity, 'status_history' => $status]);
+    }
+
+    /**
+     * Background work (analysis, assessments, opportunities, AI, reports) still queued or running for this company,
+     * so the lead page can show what is being processed. `percent` is null when the work is not measurable.
+     */
+    public function processes(Company $company): JsonResponse
+    {
+        $this->authorize('view', $company);
+
+        $processes = TrackedProcess::query()->active()->where('company_id', $company->id)->oldest('id')->limit(20)->get()
+            ->map(fn (TrackedProcess $p) => [
+                'uuid' => $p->uuid, 'module' => $p->module, 'type' => $p->type, 'label' => $p->displayLabel(), 'status' => $p->status->value,
+                'progress' => ['current' => $p->progress_current, 'total' => $p->progress_total, 'percent' => $p->progressPercent()],
+                'created_at' => $p->created_at?->toIso8601String(), 'started_at' => $p->started_at?->toIso8601String(),
+            ]);
+
+        return ApiResponse::success($processes);
     }
 }
