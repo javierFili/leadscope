@@ -307,7 +307,7 @@ class EmailWorkflowTest extends TestCase
         $requests = Http::recorded()->map(fn ($pair) => $pair[0]->data());
         $this->assertCount(2, $requests);
         $this->assertStringContainsString('sender_services', $requests[0]['messages'][0]['content']);
-        $this->assertStringContainsString('marketing specialist', json_encode($requests[1]['system']));
+        $this->assertStringContainsString('email marketing strategist', json_encode($requests[1]['system']));
         $this->assertStringContainsString('draft_to_review', $requests[1]['messages'][0]['content']);
         $this->assertStringContainsString('Alcune osservazioni sul sito di Trattoria', $requests[1]['messages'][0]['content']);
 
