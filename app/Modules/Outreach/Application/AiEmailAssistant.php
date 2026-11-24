@@ -32,7 +32,8 @@ class AiEmailAssistant
             'current_draft' => in_array($action, ['generate', 'regenerate'], true) ? '' : $draft->body_html,
             'sender_name' => settings('email.sender_name') ?: null,
             'sender_company' => settings('email.sender_company') ?: null,
-            'reply_to' => settings('email.reply_to') ?: null,
+            'reply_to' => settings('email.reply_to') ?: (settings('email.footer_email') ?: null),
+            'sender_phone' => settings('email.footer_phone') ?: null,
             'agency_services' => settings('ai.agency_services') ?: null,
             'marketing_review' => (bool) settings('ai.email_marketing_review', true),
         ]);
@@ -57,6 +58,12 @@ class AiEmailAssistant
         $findings = '';
         if (! empty($r['findings'])) {
             $findings = '<ul>'.implode('', array_map(fn ($f) => '<li>'.e($f['text']).'</li>', $r['findings'])).'</ul>';
+        }
+
+        // The signature is the configured sender, never an AI guess or a placeholder.
+        $sender = array_filter([settings('email.sender_name'), settings('email.sender_company')]);
+        if (settings('email.sender_name')) {
+            $r['signature'] = implode("\n", $sender);
         }
 
         return [

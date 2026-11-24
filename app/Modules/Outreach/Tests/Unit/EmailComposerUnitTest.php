@@ -5,6 +5,7 @@ namespace App\Modules\Outreach\Tests\Unit;
 use App\Modules\Outreach\Application\AiEmailAssistant;
 use App\Modules\Outreach\Application\EmailHtmlSanitizer;
 use App\Modules\Outreach\Domain\Enums\EmailStatus;
+use App\Modules\Settings\Application\SettingsRepository;
 use Tests\TestCase;
 
 class EmailComposerUnitTest extends TestCase
@@ -49,5 +50,16 @@ class EmailComposerUnitTest extends TestCase
         $this->assertStringContainsString('Gentile &lt;b&gt;Team&lt;/b&gt;', $f['body_html']);
         $this->assertStringContainsString('riga1<br>', $f['body_html']);
         $this->assertStringContainsString('<ul><li>LCP 4,8 s</li></ul>', $f['body_html']);
+    }
+
+    public function test_signature_is_the_configured_sender_not_an_ai_placeholder(): void
+    {
+        app(SettingsRepository::class)->updateGroup('email', ['sender_name' => 'Francesco G', 'sender_company' => 'Solutiontec']);
+        $f = app(AiEmailAssistant::class)->format([
+            'subject' => 'S', 'greeting' => 'G', 'introduction' => 'I', 'main_message' => 'M', 'findings' => [],
+            'value_proposition' => 'V', 'call_to_action' => 'C', 'closing' => 'Cordiali saluti,', 'signature' => '[Nome] [Cognome] - [Telefono]', 'warnings' => [],
+        ]);
+        $this->assertStringContainsString("<p>Francesco G<br>\nSolutiontec</p>", $f['body_html']);
+        $this->assertStringNotContainsString('[Nome]', $f['body_html']);
     }
 }
