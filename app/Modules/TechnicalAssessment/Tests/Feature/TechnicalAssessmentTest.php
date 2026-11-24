@@ -170,4 +170,38 @@ class TechnicalAssessmentTest extends TestCase
         $this->assertSame('not_available', $a->runs->firstWhere('analyzer', 'accessibility')->status->value);
         $this->assertSame(0, $a->findings->where('category', 'conversion')->where('status.value', 'detected')->count());
     }
+
+    public function test_gdpr_indicators_detected_on_a_site_with_trackers_and_no_privacy_texts(): void
+    {
+        $company = $this->company();
+        // goodHtml(): Google Analytics, a contact form without notice, no privacy/cookie links, no banner.
+        $withCookie = Http::response(self::goodHtml(), 200, ['Content-Type' => 'text/html', 'Set-Cookie' => '_ga=GA1.1.1; Path=/']);
+        $this->fakeSite(self::goodHtml(), ['https://www.trattoria.example/' => $withCookie, 'https://www.trattoria.example' => $withCookie]);
+        $a = $this->runAssessment($company, 'technical');
+
+        $this->assertDetected($a, 'gdpr_no_privacy_policy', 'medium');
+        $this->assertDetected($a, 'gdpr_trackers_without_consent', 'high');
+        $this->assertDetected($a, 'gdpr_tracking_cookie_before_consent', 'high');
+        $this->assertDetected($a, 'gdpr_no_cookie_policy', 'low');
+        $this->assertDetected($a, 'gdpr_form_without_privacy_notice', 'medium');
+        $this->assertStatus($a, 'gdpr_privacy_policy_outdated', 'not_applicable');
+        $this->assertContains('Google Analytics', $a->runs->firstWhere('analyzer', 'gdpr')->data['trackers']);
+    }
+
+    public function test_gdpr_compliant_site_passes_and_policy_content_is_checked(): void
+    {
+        $company = $this->company();
+        $html = str_replace(
+            ['</head>', '<button>Invia</button></form>', '</footer>'],
+            ['<script src="https://cdn.iubenda.com/cs/iubenda_cs.js"></script></head>', '<label><input type="checkbox" name="privacy"> Ho letto l\'informativa privacy</label><button>Invia</button></form>', '<a href="/privacy-policy">Privacy policy</a> <a href="/cookie-policy">Cookie policy</a></footer>'],
+            self::goodHtml(),
+        );
+        $this->fakeSite($html, ['https://www.trattoria.example/privacy-policy' => Http::response('<html><body><h1>Informativa</h1><p>Ai sensi del Regolamento (UE) 2016/679 (GDPR), il titolare del trattamento è...</p></body></html>', 200, ['Content-Type' => 'text/html'])]);
+        $a = $this->runAssessment($company, 'technical');
+
+        foreach (['gdpr_no_privacy_policy', 'gdpr_trackers_without_consent', 'gdpr_tracking_cookie_before_consent', 'gdpr_no_cookie_policy', 'gdpr_form_without_privacy_notice', 'gdpr_privacy_policy_outdated'] as $code) {
+            $this->assertSame('not_detected', $a->findings->firstWhere('code', $code)?->status->value, $code);
+        }
+        $this->assertContains('iubenda', $a->runs->firstWhere('analyzer', 'gdpr')->data['consent_tools']);
+    }
 }

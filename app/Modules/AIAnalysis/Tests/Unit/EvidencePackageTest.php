@@ -66,14 +66,23 @@ class EvidencePackageTest extends TestCase
     {
         $pkg = new EvidencePackage(['company' => ['name' => 'X']], [], ['mobile.lab.lcp', 'signals.forms', 'signals.booking_link'], [], ['company_id' => 1]);
         $email = [
-            'subject' => 'S', 'greeting' => 'G', 'introduction' => 'I', 'closing' => 'C', 'signature' => 'F', 'warnings' => [],
-            'main_message' => "Da smartphone è lento (mobile.lab.lcp): chi cerca cambia pagina. Mancano moduli (signals.forms, signals.booking_link).\nAltro paragrafo signals.forms qui.",
+            'subject' => 'S', 'site_overview' => 'I', 'gdpr_issues' => '', 'warnings' => [],
+            'other_issues' => "Da smartphone è lento (mobile.lab.lcp): chi cerca cambia pagina. Mancano moduli (signals.forms, signals.booking_link).\nAltro paragrafo signals.forms qui.",
             'findings' => [['text' => 'LCP 7,6 s (mobile.lab.lcp)', 'evidence_ref' => 'mobile.lab.lcp']],
-            'value_proposition' => 'V', 'call_to_action' => 'CTA',
         ];
         $out = (new EmailGenerationDefinition)->postValidate($email, $pkg, [])['result'];
-        $this->assertSame("Da smartphone è lento: chi cerca cambia pagina. Mancano moduli.\nAltro paragrafo qui.", $out['main_message']);
+        $this->assertSame("Da smartphone è lento: chi cerca cambia pagina. Mancano moduli.\nAltro paragrafo qui.", $out['other_issues']);
         $this->assertSame('LCP 7,6 s', $out['findings'][0]['text']);
         $this->assertSame('mobile.lab.lcp', $out['findings'][0]['evidence_ref'], 'the reference itself is kept for traceability');
+    }
+
+    public function test_gdpr_paragraph_only_when_a_gdpr_issue_was_detected(): void
+    {
+        $email = ['subject' => 'S', 'site_overview' => 'I', 'gdpr_issues' => 'Manca il banner dei cookie.', 'other_issues' => 'O', 'findings' => [], 'warnings' => []];
+        $without = new EvidencePackage(['company' => ['name' => 'X']], [], ['mobile.lab.lcp'], [], ['company_id' => 1]);
+        $with = new EvidencePackage(['company' => ['name' => 'X']], [], ['technical.gdpr_trackers_without_consent'], [], ['company_id' => 1]);
+
+        $this->assertSame('', (new EmailGenerationDefinition)->postValidate($email, $without, [])['result']['gdpr_issues']);
+        $this->assertSame('Manca il banner dei cookie.', (new EmailGenerationDefinition)->postValidate($email, $with, [])['result']['gdpr_issues']);
     }
 }

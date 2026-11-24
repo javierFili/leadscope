@@ -42,24 +42,33 @@ class EmailComposerUnitTest extends TestCase
     public function test_ai_result_is_formatted_with_escaping(): void
     {
         $f = app(AiEmailAssistant::class)->format([
-            'subject' => ' Oggetto ', 'greeting' => 'Gentile <b>Team</b>,', 'introduction' => "riga1\nriga2", 'main_message' => 'msg',
-            'findings' => [['text' => 'LCP 4,8 s', 'evidence_ref' => 'x']], 'value_proposition' => 'vp', 'call_to_action' => 'cta',
-            'closing' => 'Cordiali saluti,', 'signature' => "[Nome]\n[Azienda]", 'warnings' => [],
+            'subject' => ' Oggetto ', 'site_overview' => "Il sito <b>X</b>\nriga2", 'gdpr_issues' => '', 'other_issues' => 'altro',
+            'findings' => [['text' => 'LCP 4,8 s', 'evidence_ref' => 'x']], 'warnings' => [],
         ]);
         $this->assertSame('Oggetto', $f['subject']);
-        $this->assertStringContainsString('Gentile &lt;b&gt;Team&lt;/b&gt;', $f['body_html']);
-        $this->assertStringContainsString('riga1<br>', $f['body_html']);
-        $this->assertStringContainsString('<ul><li>LCP 4,8 s</li></ul>', $f['body_html']);
+        $this->assertStringContainsString('Il sito &lt;b&gt;X&lt;/b&gt;<br>', $f['body_html']);
+        $this->assertStringContainsString('<p>altro</p><ul><li>LCP 4,8 s</li></ul>', $f['body_html']);
     }
 
-    public function test_signature_is_the_configured_sender_not_an_ai_placeholder(): void
+    public function test_email_follows_the_fixed_structure_with_static_texts(): void
     {
         app(SettingsRepository::class)->updateGroup('email', ['sender_name' => 'Francesco G', 'sender_company' => 'Solutiontec']);
-        $f = app(AiEmailAssistant::class)->format([
-            'subject' => 'S', 'greeting' => 'G', 'introduction' => 'I', 'main_message' => 'M', 'findings' => [],
-            'value_proposition' => 'V', 'call_to_action' => 'C', 'closing' => 'Cordiali saluti,', 'signature' => '[Nome] [Cognome] - [Telefono]', 'warnings' => [],
-        ]);
-        $this->assertStringContainsString("<p>Francesco G<br>\nSolutiontec</p>", $f['body_html']);
-        $this->assertStringNotContainsString('[Nome]', $f['body_html']);
+        $ai = ['subject' => 'S', 'site_overview' => 'SITO', 'gdpr_issues' => 'GDPR', 'other_issues' => 'ALTRO', 'findings' => [['text' => 'F1', 'evidence_ref' => 'x']], 'warnings' => []];
+        $html = app(AiEmailAssistant::class)->format($ai, 'it')['body_html'];
+
+        $this->assertSame(
+            '<p>Buongiorno, sono Francesco G della Solutiontec.</p>'
+            .'<p>Vi scriviamo per informarvi che abbiamo riscontrato alcuni problemi che stanno frenando la vostra crescita.</p>'
+            .'<p>SITO</p><p>GDPR</p><p>ALTRO</p><ul><li>F1</li></ul>'
+            .'<p>Siamo esperti in soluzioni digitali per aumentare clienti e fatturato. Crediamo che la vostra attività abbia un forte potenziale, ma ci sono alcuni aspetti che ne stanno frenando la crescita.</p>'
+            .'<p>Vi interesserebbe fare una breve conversazione per capire quali di queste idee potrebbero essere utili per la vostra attività?</p>'
+            ."<p>Un saluto cordiale,<br>\nFrancesco G<br>\nSolutiontec</p>",
+            $html,
+        );
+
+        // Without GDPR issues the paragraph is skipped; Spanish uses its own fixed texts.
+        $es = app(AiEmailAssistant::class)->format(['gdpr_issues' => ''] + $ai, 'es')['body_html'];
+        $this->assertStringNotContainsString('GDPR', $es);
+        $this->assertStringStartsWith('<p>Buenos días, soy Francesco G de Solutiontec.</p>', $es);
     }
 }

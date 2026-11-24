@@ -43,9 +43,9 @@ trait ClaudeFixtures
     public static function aiEmail(string $extra = ''): array
     {
         return [
-            'subject' => 'Alcune osservazioni sul sito di Trattoria', 'greeting' => 'Gentile Team,', 'introduction' => 'abbiamo analizzato il vostro sito.'.$extra,
-            'main_message' => 'Su smartphone la pagina principale impiega circa 4,8 secondi.', 'findings' => [['text' => 'LCP 4,8 s', 'evidence_ref' => 'mobile.lab.lcp']],
-            'value_proposition' => 'Possiamo aiutarvi.', 'call_to_action' => 'Vi andrebbe una breve chiamata?', 'closing' => 'Cordiali saluti,', 'signature' => '[Nome]', 'warnings' => [],
+            'subject' => 'Alcune osservazioni sul sito di Trattoria', 'site_overview' => 'Abbiamo analizzato il vostro sito.'.$extra,
+            'gdpr_issues' => '', 'other_issues' => 'Su smartphone la pagina principale impiega circa 4,8 secondi: un sito più leggero aiuterebbe.',
+            'findings' => [['text' => 'LCP 4,8 s', 'evidence_ref' => 'mobile.lab.lcp']], 'warnings' => [],
         ];
     }
 }

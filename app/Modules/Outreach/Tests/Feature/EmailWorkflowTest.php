@@ -331,7 +331,7 @@ class EmailWorkflowTest extends TestCase
 
         $ai->refresh();
         $this->assertSame('completed', $ai->status->value);
-        $this->assertSame('abbiamo analizzato il vostro sito.', $ai->result->result['introduction']);
+        $this->assertSame('Abbiamo analizzato il vostro sito.', $ai->result->result['site_overview']);
         $this->assertArrayNotHasKey('first_draft', $ai->result->result);
         $this->assertStringContainsString('marketing review could not be applied', $ai->result->result['warnings'][0]);
     }

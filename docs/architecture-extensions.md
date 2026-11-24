@@ -25,7 +25,7 @@ flowchart TD
 |---|---|
 | **Assessments** (engine, new) | Tables `assessments`, `assessment_analyzer_runs`, `assessment_findings`; `AnalyzerInterface`, DTOs (`FindingData`, `AnalyzerResult`, `AssessmentSnapshot`, `AssessmentTypeDefinition`), enums (`AssessmentStatus`, `CheckStatus`, `Severity`, `AnalyzerRunStatus`); `AssessmentService` (request with lock + dedupe, validity reuse, cancel, retry), `AssessmentRunner` (isolated analyzers, resumable), `RunAssessmentJob`, `AssessmentScoreCalculator`, `AssessmentComparator`, `EloquentAssessmentReader`, `AssessmentReportData`, `AssessmentEvidenceContributor`; shared support `PoliteFetcher`, `AnalysisContext`, `HtmlDocument`, `TechnologyDetector`, `EvidenceLimiter`; event `AssessmentCompleted`. |
 | **SecurityAssessment** (new) | 7 passive analyzers + DNS/TLS/DNSSEC/reputation contracts and adapters; registers type `security`. |
-| **TechnicalAssessment** (new) | 7 analyzers reusing WebsiteAnalysis data; registers type `technical`; listener after `WebsiteAnalysisCompleted`. |
+| **TechnicalAssessment** (new) | 8 analyzers (incl. GDPR) reusing WebsiteAnalysis data; registers type `technical`; listener after `WebsiteAnalysisCompleted`. |
 | **CommercialOpportunity** (new) | Catalog (services, signal definitions), rule evaluator, detector, recommender, Business Opportunity Score, analyses history, orchestrator "Run all", AI evidence contributor, compliance read-only view, list/catalog pages. |
 
 Why a shared engine: security and technical assessments have the same lifecycle (execution → analyzer runs → findings → score →

@@ -97,28 +97,36 @@ class AiEmailAssistant
             throw new BusinessRuleException('The AI result is not ready.', 'not_ready');
         }
 
-        return $this->drafts->update($draft, $this->format($ai->result->result), 'ai:'.($ai->context['action'] ?? 'generate'));
+        return $this->drafts->update($draft, $this->format($ai->result->result, $ai->language), 'ai:'.($ai->context['action'] ?? 'generate'));
     }
 
-    /** @return array{subject: string, body_html: string} */
-    public function format(array $r): array
+    /**
+     * Assembles the email: FIXED texts (EmailGenerationDefinition::FIXED_TEXTS, word for word)
+     * around the parts written by the AI. Order: 1 opening · 2 reason · 3 site · 4 GDPR (only
+     * if present) · 5 other issues + findings · 6 pitch · 7 question · 8 closing + signature.
+     *
+     * @return array{subject: string, body_html: string}
+     */
+    public function format(array $r, ?string $language = null): array
     {
-        $p = fn (?string $t) => $t ? '<p>'.nl2br(e(trim($t)), false).'</p>' : '';
-        $findings = '';
-        if (! empty($r['findings'])) {
-            $findings = '<ul>'.implode('', array_map(fn ($f) => '<li>'.e($f['text']).'</li>', $r['findings'])).'</ul>';
-        }
-
-        // The signature is the configured sender, never an AI guess or a placeholder.
-        $sender = array_filter([settings('email.sender_name'), settings('email.sender_company')]);
-        if (settings('email.sender_name')) {
-            $r['signature'] = implode("\n", $sender);
-        }
+        $fixed = EmailGenerationDefinition::fixedTexts($language);
+        $p = fn (?string $t) => $t !== null && trim($t) !== '' ? '<p>'.nl2br(e(trim($t)), false).'</p>' : '';
+        $findings = empty($r['findings']) ? ''
+            : '<ul>'.implode('', array_map(fn ($f) => '<li>'.e($f['text']).'</li>', $r['findings'])).'</ul>';
+        $name = settings('email.sender_name') ?: '[Nome]';
+        $company = settings('email.sender_company') ?: '[Azienda]';
+        $signature = implode("\n", array_filter([settings('email.sender_name') ?: '[Nome]', settings('email.sender_company')]));
 
         return [
             'subject' => trim($r['subject']),
-            'body_html' => $p($r['greeting']).$p($r['introduction']).$p($r['main_message']).$findings
-                .$p($r['value_proposition']).$p($r['call_to_action']).$p($r['closing']).$p($r['signature']),
+            'body_html' => $p(strtr($fixed['opening'], [':name' => $name, ':company' => $company]))
+                .$p($fixed['reason'])
+                .$p($r['site_overview'] ?? null)
+                .$p($r['gdpr_issues'] ?? null)
+                .$p($r['other_issues'] ?? null).$findings
+                .$p($fixed['pitch'])
+                .$p($fixed['question'])
+                .$p($fixed['closing']."\n".$signature),
         ];
     }
 }
