@@ -34,7 +34,7 @@ const editor = ref(null);
 const comment = ref('');
 const reviewComment = ref('');
 const approach = ref('consultative');
-const ai = reactive({ uuid: null, action: null, status: null, result: null, error: null });
+const ai = reactive({ uuid: null, action: null, status: null, result: null, error: null, auto: false });
 
 const variableValues = computed(() => Object.fromEntries(props.variables.map((v) => [v.key, v.value])));
 const listToArray = (s) => s.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
@@ -48,6 +48,11 @@ async function load() {
         setForm({ to_email: d.to_email ?? '', company_contact_id: d.company_contact_id, cc: d.cc.join(', '), bcc: d.bcc.join(', '), subject: d.subject, body_html: d.body_html });
         saveState.value = 'saved';
         loadError.value = null;
+        // "Generate draft": the AI is writing this new email; it replaces the template text when ready.
+        if (d.pending_ai && !ai.uuid) {
+            Object.assign(ai, { uuid: d.pending_ai.uuid, action: 'generate', status: d.pending_ai.status, result: null, error: null, auto: true });
+            pollAi();
+        }
     } catch (e) { loadError.value = errorMessage(e); }
 }
 onMounted(load);
@@ -173,7 +178,7 @@ async function runAi(action) {
     if (!(await save())) return;
     const data = await apiCall((h) => h.post(`/email-drafts/${props.draftUuid}/assistant`, { action, approach: approach.value }), { errorTitle: t('Assistant unavailable') });
     if (!data) return;
-    Object.assign(ai, { uuid: data.data.uuid, action, status: 'queued', result: null, error: null });
+    Object.assign(ai, { uuid: data.data.uuid, action, status: 'queued', result: null, error: null, auto: false });
     pollAi();
 }
 async function pollAi() {
@@ -181,10 +186,25 @@ async function pollAi() {
     try {
         const r = (await http.get(`/ai-analyses/${ai.uuid}`)).data.data;
         ai.status = r.status;
+        if (r.status === 'completed' && ai.auto) { await finishAutoGeneration(r.result); return; }
         if (r.status === 'completed') { ai.result = r.result; return; }
         if (r.status === 'failed') { ai.error = r.error_message; return; }
     } catch (e) { ai.error = errorMessage(e); ai.status = 'failed'; return; }
     pollTimer = setTimeout(pollAi, 2500);
+}
+// The server applies an automatic generation unless the draft was edited meanwhile;
+// in that case (or with unsaved typing) it stays as a normal proposal to apply by hand.
+async function finishAutoGeneration(result) {
+    const before = draft.value?.version;
+    if (saveState.value === 'saved') await load();
+    if (draft.value?.version !== before) {
+        toast.success(t('Email written by the AI'), t('Generated from this company\'s measured evidence. Review it before sending.'));
+        (result?.warnings ?? []).forEach((w) => toast.warning(t('Reviewer note'), w));
+        Object.assign(ai, { uuid: null, status: null, result: null, auto: false });
+        refreshMeta();
+    } else {
+        Object.assign(ai, { result, auto: false });
+    }
 }
 async function applyAi() {
     const data = await apiCall((h) => h.post(`/email-drafts/${props.draftUuid}/assistant/${ai.uuid}/apply`), { success: (d) => d.message, errorTitle: t('Could not apply') });
@@ -380,7 +400,7 @@ const canSend = computed(() => can('emails.send') && ['approved', 'eligible_for_
                   <div v-if="ai.result.warnings?.length" class="mt-1">{{ ai.result.warnings.join(' ') }}</div>
                   <div class="d-flex gap-2 mt-2"><button class="btn btn-primary btn-sm" @click="applyAi">{{ $t('Apply to editor') }}</button><button class="btn btn-white btn-sm" @click="Object.assign(ai, { uuid: null, status: null })">{{ $t('Discard') }}</button></div></template>
                 <template v-else-if="ai.status === 'failed'">{{ ai.error }}</template>
-                <template v-else>{{ $t('The assistant is writing from the company\'s measured evidence…') }}</template>
+                <template v-else>{{ ai.auto ? $t('The AI is writing this email from the company\'s measured evidence. The template text will be replaced automatically (about 1 minute).') : $t('The assistant is writing from the company\'s measured evidence…') }}</template>
               </div>
             </div>
             <p class="fs-2xs text-2 mb-0">{{ $t('Texts are generated only from verified data of this company. Every proposal is saved as a new version and must be reviewed by a human before sending.') }}</p>

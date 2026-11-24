@@ -385,4 +385,48 @@ class EmailWorkflowTest extends TestCase
         $this->getJson('/api/v1/email-drafts?box=review')->assertJsonCount(1, 'data');
         $this->get('/emails/review')->assertOk()->assertInertia(fn ($p) => $p->component('Outreach/Index')->where('box', 'review'));
     }
+
+    public function test_generate_draft_writes_the_email_with_ai_and_applies_it_automatically(): void
+    {
+        Http::fake(['api.anthropic.com/*' => Http::response(self::claudeMessage(self::aiEmail()))]);
+        $draft = $this->openDraft()->fresh();
+
+        $ai = AiAnalysis::firstOrFail();
+        $this->assertTrue($ai->context['auto_apply']);
+        $this->assertSame('completed', $ai->status->value);
+        $this->assertSame('Alcune osservazioni sul sito di Trattoria', $draft->subject, 'the AI email replaced the template text');
+        $this->assertSame('ai:generate', $draft->versions()->latest('version')->first()->change_source);
+        $this->assertStringContainsString('Giulia Bianchi', $draft->body_html);
+        $this->getJson("/api/v1/email-drafts/{$draft->uuid}")->assertJsonPath('data.pending_ai', null);
+
+        // Reopening an existing draft does not generate again.
+        $this->get("/emails/compose/{$this->company->uuid}");
+        $this->assertSame(1, AiAnalysis::count());
+    }
+
+    public function test_auto_generation_never_overwrites_a_draft_edited_meanwhile(): void
+    {
+        Queue::fake();
+        $draft = $this->openDraft();
+        $ai = AiAnalysis::firstOrFail();
+        $this->getJson("/api/v1/email-drafts/{$draft->uuid}")->assertJsonPath('data.pending_ai.uuid', $ai->uuid);
+        $this->patchJson("/api/v1/email-drafts/{$draft->uuid}", ['subject' => 'Scritto a mano'])->assertOk();
+
+        Http::fake(['api.anthropic.com/*' => Http::response(self::claudeMessage(self::aiEmail()))]);
+        (new RunAiAnalysisJob($ai->id))->handle(app(AiAnalysisRunner::class));
+
+        $this->assertSame('completed', $ai->fresh()->status->value, 'the proposal stays available to apply by hand');
+        $this->assertSame('Scritto a mano', $draft->fresh()->subject);
+    }
+
+    public function test_without_ai_the_template_text_stays_with_a_real_signature(): void
+    {
+        config(['anthropic.api_key' => null]);
+        app(SettingsRepository::class)->updateGroup('email', ['signature_html' => '']);
+        Http::fake();
+        $draft = $this->openDraft();
+        $this->assertSame('Trattoria Da Mario: alcune osservazioni sul vostro sito web', $draft->subject);
+        $this->assertStringContainsString('Giulia Bianchi<br />Solutiontec', $draft->body_html, 'signature falls back to sender name + company');
+        $this->assertStringNotContainsString('{{signature}}', $draft->body_html);
+    }
 }

@@ -27,7 +27,10 @@ class VariableRenderer
             'opportunity_score' => $company->opportunity_score !== null ? (string) $company->opportunity_score : null,
             'sender_name' => settings('email.sender_name') ?: null,
             'sender_company' => settings('email.sender_company') ?: null,
-            'signature' => settings('email.signature_html') ?: null,
+            // Without a custom HTML signature: sender name + company.
+            'signature' => settings('email.signature_html') ?: (settings('email.sender_name')
+                ? implode('<br>', array_map('e', array_filter([settings('email.sender_name'), settings('email.sender_company')])))
+                : null),
         ];
     }
 

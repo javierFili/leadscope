@@ -55,6 +55,7 @@ class EmailDraftController extends Controller
             'company_contact_id' => $draft->company_contact_id, 'approved_version' => $draft->approved_version,
             'eligibility' => EligibilityResult::translate($draft->last_eligibility), 'eligibility_checked_at' => $draft->eligibility_checked_at?->toIso8601String(),
             'editable' => $draft->status->isEditable(),
+            'pending_ai' => ($pending = app(AiEmailAssistant::class)->pendingAutoGeneration($draft)) ? ['uuid' => $pending->uuid, 'status' => $pending->status->value] : null,
             'contacts' => $draft->company->contacts()->where('type', ContactType::Email)->get()->map(fn ($c) => [
                 'id' => $c->id, 'email' => $c->normalized_value, 'source' => $c->source, 'source_reference' => $c->source_reference, 'verified' => $c->verified_at !== null, 'is_primary' => $c->is_primary,
             ]),

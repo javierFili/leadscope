@@ -2136,5 +2136,8 @@
     "This can take a few minutes.": "Puede tardar unos minutos.",
     "A task has been waiting in the queue for more than a minute. Check that the queue worker is running (php artisan queue:work).": "Una tarea lleva más de un minuto esperando en la cola. Comprueba que el worker de colas está en marcha (php artisan queue:work).",
     "Processing finished": "Procesamiento terminado",
-    "The results of this lead have been updated.": "Los resultados de este lead se han actualizado."
+    "The results of this lead have been updated.": "Los resultados de este lead se han actualizado.",
+    "Email written by the AI": "Correo redactado por la IA",
+    "Generated from this company's measured evidence. Review it before sending.": "Generado a partir de los datos medidos de esta empresa. Revísalo antes de enviarlo.",
+    "The AI is writing this email from the company's measured evidence. The template text will be replaced automatically (about 1 minute).": "La IA está redactando este correo a partir de los datos medidos de la empresa. El texto de la plantilla se reemplazará automáticamente (aprox. 1 minuto)."
 }

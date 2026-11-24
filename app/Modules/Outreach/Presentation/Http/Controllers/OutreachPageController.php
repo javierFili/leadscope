@@ -5,6 +5,7 @@ namespace App\Modules\Outreach\Presentation\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\AIAnalysis\Application\Definitions\EmailGenerationDefinition;
 use App\Modules\Leads\Domain\Models\Company;
+use App\Modules\Outreach\Application\AiEmailAssistant;
 use App\Modules\Outreach\Application\DraftService;
 use App\Modules\Outreach\Application\EmailBranding;
 use App\Modules\Outreach\Application\VariableRenderer;
@@ -29,11 +30,12 @@ class OutreachPageController extends Controller
     }
 
     /** Opens (or creates) the draft of a company and redirects to the composer. */
-    public function compose(Request $request, Company $company, DraftService $drafts): RedirectResponse
+    public function compose(Request $request, Company $company, DraftService $drafts, AiEmailAssistant $assistant): RedirectResponse
     {
         $this->authorize('create', EmailDraft::class);
         $template = $request->filled('template') ? EmailTemplate::where('uuid', $request->query('template'))->where('active', true)->firstOrFail() : null;
         $draft = $drafts->openForCompany($company, $template);
+        $assistant->autoGenerateIfNew($draft, templateChosen: $template !== null);
 
         return redirect()->route('emails.composer', $draft);
     }

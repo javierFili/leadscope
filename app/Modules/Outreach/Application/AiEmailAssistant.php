@@ -9,13 +9,16 @@ use App\Modules\AIAnalysis\Domain\Enums\AiAnalysisType;
 use App\Modules\AIAnalysis\Domain\Models\AiAnalysis;
 use App\Modules\Core\Domain\Exceptions\BusinessRuleException;
 use App\Modules\Outreach\Domain\Models\EmailDraft;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /** Composer actions backed by the AI module. Results are applied only on explicit user request. */
 class AiEmailAssistant
 {
     public function __construct(private readonly AiAnalysisService $ai, private readonly DraftService $drafts) {}
 
-    public function request(EmailDraft $draft, string $action, ?string $approach = null): AiAnalysis
+    /** @param array<string, mixed> $extra extra context (e.g. auto_apply) */
+    public function request(EmailDraft $draft, string $action, ?string $approach = null, array $extra = []): AiAnalysis
     {
         if (! array_key_exists($action, EmailGenerationDefinition::ACTIONS)) {
             throw new BusinessRuleException('Unknown assistant action.');
@@ -36,7 +39,53 @@ class AiEmailAssistant
             'sender_phone' => settings('email.footer_phone') ?: null,
             'agency_services' => settings('ai.agency_services') ?: null,
             'marketing_review' => (bool) settings('ai.email_marketing_review', true),
-        ]);
+        ] + $extra);
+    }
+
+    /**
+     * A brand-new draft opened without choosing a template is written by the AI
+     * straight away; the result replaces the template text automatically when ready
+     * (see autoApply). If the AI is unavailable the template text stays.
+     */
+    public function autoGenerateIfNew(EmailDraft $draft, bool $templateChosen = false): ?AiAnalysis
+    {
+        if (! $draft->wasRecentlyCreated || $templateChosen) {
+            return null;
+        }
+        try {
+            return $this->request($draft, 'generate', null, ['auto_apply' => true, 'base_version' => $draft->current_version]);
+        } catch (Throwable $e) {
+            Log::channel('ai')->warning('email.auto_generate_skipped', ['draft' => $draft->uuid, 'reason' => mb_substr($e->getMessage(), 0, 300)]);
+
+            return null;
+        }
+    }
+
+    /**
+     * Applies an automatic generation to its draft, but only if nobody has
+     * edited the draft in the meantime (otherwise it stays as a proposal).
+     */
+    public function autoApply(AiAnalysis $ai): bool
+    {
+        if ($ai->type !== AiAnalysisType::EmailGeneration || ! ($ai->context['auto_apply'] ?? false)) {
+            return false;
+        }
+        $draft = EmailDraft::query()->where('uuid', $ai->context['draft_uuid'] ?? '')->first();
+        if (! $draft || ! $draft->status->isEditable() || $draft->current_version !== ($ai->context['base_version'] ?? null)) {
+            return false;
+        }
+        $this->apply($draft, $ai);
+
+        return true;
+    }
+
+    /** Automatic generation still in progress for this draft (the composer polls it). */
+    public function pendingAutoGeneration(EmailDraft $draft): ?AiAnalysis
+    {
+        return AiAnalysis::query()->where('company_id', $draft->company_id)->where('type', AiAnalysisType::EmailGeneration)
+            ->whereIn('status', [AiAnalysisStatus::Queued, AiAnalysisStatus::Running])
+            ->where('context->draft_uuid', $draft->uuid)->where('context->auto_apply', true)
+            ->latest('id')->first();
     }
 
     public function apply(EmailDraft $draft, AiAnalysis $ai): EmailDraft
