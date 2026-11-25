@@ -1,10 +1,12 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import { ArrowLeft, RefreshCw, TriangleAlert, CircleCheck, Copy, Ban, Link2, ServerCrash } from 'lucide-vue-next';
 import PageHeader from '@/Components/PageHeader.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import EmptyState from '@/Components/EmptyState.vue';
+import DiscoveryProgress from '@/Components/DiscoveryProgress.vue';
+import { toast } from '@/composables/useToast';
 import { useBreadcrumbs } from '@/composables/useBreadcrumbs';
 import { usePermissions } from '@/composables/usePermissions';
 import { usePolling } from '@/composables/usePolling';
@@ -25,8 +27,15 @@ async function load() {
     try { run.value = (await http.get(`/discovery-runs/${props.runUuid}`)).data.data; error.value = null; } catch (e) { error.value = errorMessage(e); }
 }
 onMounted(load);
-const poll = usePolling(load, { interval: 3000, shouldContinue: () => !run.value || ['queued', 'running'].includes(run.value.status) });
+// Keep polling until the search AND the analysis of the new companies are finished.
+const ACTIVE = ['queued', 'searching', 'saving', 'analyzing'];
+const stage = computed(() => run.value?.pipeline?.stage ?? (['queued', 'running'].includes(run.value?.status) ? 'searching' : 'done'));
+const poll = usePolling(load, { interval: 3000, shouldContinue: () => !run.value || ACTIVE.includes(stage.value) });
 onMounted(() => poll.start());
+watch(stage, (now, before) => {
+    if (before && ACTIVE.includes(before) && now === 'done') toast.success(t('Search finished'), t(':count new companies are ready to review.', { count: run.value.companies_created }));
+    if (before && ACTIVE.includes(before) && now === 'failed') toast.error(t('The search could not be completed.'), run.value.error_message ?? '');
+});
 
 const ACTION = { created: ['Created', 'success'], updated: ['Updated (existing)', 'info'], pending_review: ['Needs review', 'warning'], skipped: ['Skipped', 'neutral'], linked: ['Linked to existing', 'info'], ignored: ['Ignored', 'neutral'] };
 const results = computed(() => (run.value?.results ?? []).filter((r) => filter.value === 'all' || r.action === filter.value));
@@ -47,16 +56,16 @@ async function resolve(item, decision) {
 
   <div v-if="error" class="card"><EmptyState :icon="ServerCrash" :title="$t('Could not load the run')" :text="error" error /></div>
   <template v-else-if="run">
+    <DiscoveryProgress :run="run" />
     <div class="kpi-grid">
-      <div class="card kpi"><div class="kpi-label">{{ $t('Status') }}</div><div class="mt-2"><StatusBadge :map="PROCESS_STATUS" :value="run.status" /></div>
-        <div v-if="run.progress" class="progress mt-2" :class="{ indeterminate: run.status === 'running' && !run.progress.total }"><div class="progress-bar" :style="{ width: `${run.progress.percent ?? 0}%` }" /></div></div>
+      <div class="card kpi"><div class="kpi-label">{{ $t('Status') }}</div><div class="mt-2"><StatusBadge :map="PROCESS_STATUS" :value="run.status" /></div></div>
       <div class="card kpi"><div class="kpi-value">{{ run.results_found }}</div><div class="kpi-label">{{ $t('Found') }}</div></div>
       <div class="card kpi"><div class="kpi-value text-success">{{ run.companies_created }}</div><div class="kpi-label">{{ $t('New companies') }}</div></div>
       <div class="card kpi"><div class="kpi-value">{{ run.companies_updated }}</div><div class="kpi-label">{{ $t('Existing (updated)') }}</div></div>
       <div class="card kpi"><div class="kpi-value text-warning">{{ run.pending_review }}</div><div class="kpi-label">{{ $t('Possible duplicates') }}</div></div>
       <div class="card kpi"><div class="kpi-value">{{ run.requests_made }}</div><div class="kpi-label">{{ $t('Provider requests') }}</div></div>
     </div>
-    <div v-if="run.error_message" class="callout danger mb-3"><TriangleAlert /><div>{{ run.error_message }}</div></div>
+    <div v-if="run.error_message && run.status !== 'failed'" class="callout danger mb-3"><TriangleAlert /><div>{{ run.error_message }}</div></div>
     <div v-if="run.pending_review" class="callout warning mb-3"><Copy /><div><strong>{{ $t(':count result(s) look like existing companies', { count: run.pending_review }) }}</strong> {{ $t('The match is ambiguous. They were not saved automatically: decide for each one below.') }}</div></div>
 
     <div class="card mb-3">

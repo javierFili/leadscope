@@ -340,4 +340,75 @@ class DiscoveryFlowTest extends TestCase
         $this->get('/discovery')->assertOk();
         $this->get('/benchmark')->assertOk();
     }
+
+    public function test_progress_tells_the_user_each_stage_and_warns_when_the_worker_is_stopped(): void
+    {
+        Queue::fake();
+        $this->actingAsRole(Role::Analyst);
+        app(SettingsRepository::class)->updateGroup('discovery', ['auto_analyze_new_companies' => true]);
+        $uuid = $this->postJson('/api/v1/discovery-runs', $this->criteria())->assertStatus(202)->json('data.uuid');
+        $run = DiscoveryRun::where('uuid', $uuid)->first();
+        $stage = fn () => $this->getJson("/api/v1/discovery-runs/{$uuid}")->assertOk()->json('data.pipeline');
+
+        $this->assertSame(['queued', false], [$stage()['stage'], $stage()['stalled']]);
+        $this->travel(60)->seconds();
+        $this->assertTrue($stage()['stalled'], 'queued for a minute: no worker is taking jobs');
+
+        $run->update(['status' => 'running', 'started_at' => now()]);
+        $this->assertSame('searching', $stage()['stage']);
+        TrackedProcess::find($run->tracked_process_id)->update(['progress_total' => 3, 'progress_current' => 1]);
+        $this->assertSame('saving', $stage()['stage']);
+
+        // Search finished: 2 new companies with website + 1 without; their analyses run in other modules.
+        $a = Company::factory()->create(['website' => 'https://a.example']);
+        $b = Company::factory()->create(['website' => 'https://b.example']);
+        $c = Company::factory()->create(['website' => null, 'website_domain' => null]);
+        foreach ([$a, $b, $c] as $i => $company) {
+            $run->results()->create(['external_id' => "x{$i}", 'name' => $company->name, 'action' => 'created', 'company_id' => $company->id, 'match_classification' => 'new']);
+        }
+        $run->update(['status' => 'completed', 'finished_at' => now(), 'companies_created' => 3]);
+        $proc = fn (Company $company, string $module, string $status, array $extra = []) => TrackedProcess::create($extra + ['module' => $module, 'type' => strtolower($module), 'label' => 'x', 'status' => $status, 'company_id' => $company->id]);
+        $proc($a, 'WebsiteAnalysis', 'completed', ['started_at' => now(), 'finished_at' => now()->addSeconds(50)]);
+        $proc($a, 'AIAnalysis', 'running', ['started_at' => now()]);
+        $proc($b, 'WebsiteAnalysis', 'queued');
+        $proc($b, 'AIAnalysis', 'queued', ['type' => 'email_generation']); // user action: not part of the pipeline
+
+        $p = $stage();
+        $this->assertSame('analyzing', $p['stage']);
+        $this->assertSame([3, 2, 1, 0, 0], [$p['analysis']['new_companies'], $p['analysis']['total'], $p['analysis']['without_website'], $p['analysis']['ready'], $p['analysis']['failed']]);
+
+        TrackedProcess::where('company_id', $a->id)->where('module', 'AIAnalysis')->update(['status' => 'completed', 'finished_at' => now()]);
+        $this->travel(60)->seconds();
+        $p = $stage();
+        $this->assertSame([1, 2], [$p['analysis']['ready'], $p['analysis']['total']]);
+        $this->assertNotNull($p['analysis']['eta_seconds'], 'ETA from the observed throughput');
+        $this->assertFalse($p['stalled']);
+
+        $this->travel(5)->minutes();
+        $this->assertTrue($stage()['stalled'], 'work queued for minutes with nothing running');
+
+        TrackedProcess::where('company_id', $b->id)->where('module', 'WebsiteAnalysis')->update(['status' => 'failed', 'finished_at' => now()]);
+        $p = $stage();
+        $this->assertSame('done', $p['stage']);
+        $this->assertSame([2, 1], [$p['analysis']['ready'], $p['analysis']['failed']]);
+    }
+
+    public function test_top_bar_lists_searches_in_progress_on_every_page(): void
+    {
+        Queue::fake();
+        $this->actingAsRole(Role::Analyst);
+        $this->getJson('/api/v1/discovery-runs/active')->assertOk()->assertJsonCount(0, 'data');
+
+        $uuid = $this->postJson('/api/v1/discovery-runs', $this->criteria())->assertStatus(202)->json('data.uuid');
+        $this->getJson('/api/v1/discovery-runs/active')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.uuid', $uuid)->assertJsonPath('data.0.pipeline.stage', 'queued')
+            ->assertJsonPath('data.0.label', 'Ristorante in Prenestina, Roma, IT');
+        // Initial state shared with every page (the browser then polls only while something runs).
+        $this->get('/discovery')->assertInertia(fn ($p) => $p->has('activeDiscoveries', 1)->where('activeDiscoveries.0.uuid', $uuid));
+
+        // Finished without new companies: nothing left to wait for.
+        DiscoveryRun::where('uuid', $uuid)->update(['status' => 'completed', 'finished_at' => now()]);
+        $this->getJson('/api/v1/discovery-runs/active')->assertOk()->assertJsonCount(0, 'data');
+        $this->get('/discovery')->assertInertia(fn ($p) => $p->has('activeDiscoveries', 0));
+    }
 }

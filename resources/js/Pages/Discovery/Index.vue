@@ -14,6 +14,7 @@ import { usePolling } from '@/composables/usePolling';
 import { http, errorMessage } from '@/utils/http';
 import { fmtRelative, fmtDate } from '@/utils/format';
 import { PROCESS_STATUS } from '@/utils/labels';
+import { ACTIVE_DISCOVERY_STAGES, discoveryStageText } from '@/utils/discovery';
 import { t } from '@/i18n';
 
 useBreadcrumbs(() => [{ label: t('Leads'), href: '/leads' }, { label: t('Discovery Runs') }]);
@@ -32,7 +33,9 @@ async function load() {
     } catch (e) { error.value = errorMessage(e); } finally { loading.value = false; }
 }
 onMounted(load);
-const poll = usePolling(load, { interval: 4000, shouldContinue: () => runs.value.some((r) => ['queued', 'running'].includes(r.status)) });
+const isActive = (r) => ['queued', 'running'].includes(r.status) || ACTIVE_DISCOVERY_STAGES.includes(r.pipeline?.stage);
+const poll = usePolling(load, { interval: 4000, shouldContinue: () => runs.value.some(isActive) });
+const stageText = discoveryStageText;
 onMounted(() => poll.start());
 </script>
 
@@ -55,7 +58,7 @@ onMounted(() => poll.start());
             <td><Link class="cell-strong text-body text-decoration-none" :href="`/discovery/${r.uuid}`">{{ r.label }}</Link><div class="cell-sub">{{ r.provider }} · {{ $t('max :count', { count: r.max_results }) }}</div></td>
             <td>
               <StatusBadge :map="PROCESS_STATUS" :value="r.status" />
-              <div v-if="r.status === 'running' && r.progress?.total" class="progress mt-1" style="width:90px"><div class="progress-bar" :style="{ width: `${r.progress.percent}%` }" /></div>
+              <div v-if="stageText(r)" class="cell-sub d-flex align-items-center gap-1" :class="{ 'text-warning': r.pipeline?.stalled }"><span v-if="!r.pipeline?.stalled" class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem;border-width:.12em" />{{ stageText(r) }}</div>
             </td>
             <td class="tabular">{{ r.results_found }}</td>
             <td class="tabular text-success fw-600">{{ r.companies_created }}</td>

@@ -1,0 +1,1 @@
+import{d as e}from"./createLucideIcon-BvBpvST_.js";import{a as t}from"./dist-CNeaAMHB.js";function n(){let n=t(),r=e(()=>n.props.auth?.user?.permissions??[]);return{can:e=>r.value.includes(e),permissions:r,user:e(()=>n.props.auth?.user)}}export{n as t};

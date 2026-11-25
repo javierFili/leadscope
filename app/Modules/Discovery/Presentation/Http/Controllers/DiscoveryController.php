@@ -7,6 +7,7 @@ use App\Modules\Core\Domain\Models\TrackedProcess;
 use App\Modules\Core\Presentation\Http\ApiResponse;
 use App\Modules\Core\Support\Translatable;
 use App\Modules\Discovery\Application\Services\CityDirectory;
+use App\Modules\Discovery\Application\Services\DiscoveryProgressService;
 use App\Modules\Discovery\Application\Services\DiscoveryProviderRegistry;
 use App\Modules\Discovery\Application\Services\DiscoveryService;
 use App\Modules\Discovery\Domain\DTOs\DiscoveryCriteria;
@@ -103,6 +104,14 @@ class DiscoveryController extends Controller
         ]);
     }
 
+    /** Searches still in progress (top-bar indicator, polled while something is running). */
+    public function active(DiscoveryProgressService $progress): JsonResponse
+    {
+        Gate::authorize('discovery.view');
+
+        return ApiResponse::success($progress->active());
+    }
+
     public function details(DiscoveryRun $run): JsonResponse
     {
         Gate::authorize('discovery.view');
@@ -141,6 +150,8 @@ class DiscoveryController extends Controller
             'companies_updated' => $r->companies_updated, 'pending_review' => $r->pending_review, 'skipped' => $r->skipped,
             'requests_made' => $r->requests_made, 'error_message' => $r->error_message, 'user' => $r->user?->name,
             'progress' => $process ? ['current' => $process->progress_current, 'total' => $process->progress_total, 'percent' => $process->progressPercent()] : null,
+            // Plain-language stage incl. the analysis of the new companies (only for recent runs; old ones are done).
+            'pipeline' => ! $r->finished_at || $r->finished_at->gt(now()->subHours(6)) ? app(DiscoveryProgressService::class)->forRun($r, $process) : null,
             'created_at' => $r->created_at?->toIso8601String(), 'started_at' => $r->started_at?->toIso8601String(), 'finished_at' => $r->finished_at?->toIso8601String(),
         ];
     }

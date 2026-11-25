@@ -12,6 +12,7 @@ import { fmtRelative } from '@/utils/format';
 import ToastStack from '@/Components/ToastStack.vue';
 import ConfirmDialog from '@/Components/ConfirmDialog.vue';
 import CompanyLogo from '@/Components/CompanyLogo.vue';
+import ActiveDiscoveries from '@/Components/ActiveDiscoveries.vue';
 import { t, LOCALES } from '@/i18n';
 
 const page = usePage();
@@ -136,6 +137,8 @@ function switchLocale(code) {
               <div v-else class="gs-empty">{{ $t('No companies match “:query”.', { query: q }) }}</div>
             </div>
           </div>
+
+          <ActiveDiscoveries />
 
           <div class="dropdown">
             <button class="icon-btn" :class="{ 'has-dot': notifications.some(n => n.unread) }" data-bs-toggle="dropdown" :aria-label="$t('Notifications')"><Bell /></button>
