@@ -10,13 +10,13 @@ export const NAVIGATION = [
         { label: 'Recent Activity', icon: Activity, href: '/activity', permission: 'activity.view' },
     ] },
     { title: 'Leads', items: [
+        { label: 'Discovery Runs', icon: Radar, href: '/discovery', permission: 'discovery.view' },
         { label: 'All Leads', icon: Building2, href: '/leads', exact: true, permission: 'leads.view', badge: 'all' },
         { label: 'New Discoveries', icon: Sparkles, href: '/leads/new', permission: 'leads.view', badge: 'new' },
         { label: 'Pending Analysis', icon: Clock, href: '/leads/pending', permission: 'leads.view', badge: 'pending' },
         { label: 'Analyzed', icon: CircleCheck, href: '/leads/analyzed', permission: 'leads.view' },
         { label: 'Email Sent', icon: MailCheck, href: '/leads/emailed', permission: 'leads.view', badge: 'emailed' },
         { label: 'Favorites', icon: Star, href: '/leads/favorites', permission: 'leads.view', badge: 'favorites' },
-        { label: 'Discovery Runs', icon: Radar, href: '/discovery', permission: 'discovery.view' },
     ] },
     { title: 'Analysis', items: [
         { label: 'Website Analysis', icon: ScanSearch, href: '/website-analyses', permission: 'analysis.view' },
