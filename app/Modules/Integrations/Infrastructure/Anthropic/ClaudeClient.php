@@ -3,6 +3,7 @@
 namespace App\Modules\Integrations\Infrastructure\Anthropic;
 
 use App\Modules\Integrations\Application\IntegrationHttpClient;
+use App\Modules\Integrations\Application\PriceBook;
 use App\Modules\Integrations\Application\UsageRecorder;
 use App\Modules\Integrations\Domain\Contracts\StructuredGeneratorInterface;
 use App\Modules\Integrations\Domain\DTOs\StructuredGenerationRequest;
@@ -25,6 +26,7 @@ class ClaudeClient implements StructuredGeneratorInterface
         private readonly ClaudeSchemaValidator $validator,
         private readonly ClaudeExceptionHandler $errors,
         private readonly UsageRecorder $usage,
+        private readonly PriceBook $prices,
     ) {}
 
     public function providerName(): string
@@ -113,14 +115,20 @@ class ClaudeClient implements StructuredGeneratorInterface
         }
     }
 
+    /**
+     * Prices come from provider_prices (SKU "<model>:input" / "<model>:output"); the static
+     * table in config/anthropic.php is only a fallback when the SKU is not priced.
+     */
     private function recordUsage(string $operation, string $model, ?int $input, ?int $output, int $logId): void
     {
         $price = config("anthropic.pricing.{$model}");
-        if ($input !== null) {
-            $this->usage->record(self::PROVIDER, $operation, 'input_tokens', $input, $price ? $input / 1_000_000 * $price['input'] : null, $model, $logId);
-        }
-        if ($output !== null) {
-            $this->usage->record(self::PROVIDER, $operation, 'output_tokens', $output, $price ? $output / 1_000_000 * $price['output'] : null, $model, $logId);
+        foreach (['input' => $input, 'output' => $output] as $kind => $tokens) {
+            if ($tokens === null) {
+                continue;
+            }
+            $sku = "{$model}:{$kind}";
+            $fallback = ! $this->prices->price(self::PROVIDER, $sku) && $price ? $tokens / 1_000_000 * $price[$kind] : null;
+            $this->usage->record(self::PROVIDER, $operation, "{$kind}_tokens", $tokens, $fallback, $model, $logId, $sku);
         }
     }
 }

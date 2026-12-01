@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Modules\Compliance\Domain\Models\ContactabilityRule;
 use App\Modules\Core\Domain\Enums\Role;
 use App\Modules\Users\Domain\Models\User;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
@@ -35,5 +36,18 @@ abstract class TestCase extends BaseTestCase
         $this->actingAs($user);
 
         return $user;
+    }
+
+    /**
+     * Contact is blocked unless a REVIEWED contactability rule covers the recipient's country
+     * (LeadScope 2.0). Tests of other behaviour enable it explicitly with this helper.
+     */
+    protected function allowContact(string $country = 'IT', string $rule = 'allowed_optout', string $channel = 'email', string $recipientType = 'any', string $sourceType = 'any', string $status = 'reviewed'): ContactabilityRule
+    {
+        return ContactabilityRule::create([
+            'country_code' => $country, 'channel' => $channel, 'recipient_type' => $recipientType, 'source_type' => $sourceType,
+            'rule' => $rule, 'status' => $status, 'reviewed_at' => $status === 'reviewed' ? now() : null, 'version' => 1,
+            'requirements' => ['identify_sender' => true, 'unsubscribe' => true],
+        ]);
     }
 }

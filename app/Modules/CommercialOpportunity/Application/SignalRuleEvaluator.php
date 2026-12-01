@@ -16,7 +16,30 @@ class SignalRuleEvaluator
     public const FACTS = [
         'company.has_website', 'company.category', 'company.has_phone', 'company.has_email', 'company.email_verified',
         'company.has_contact_form', 'company.has_social', 'company.business_status', 'company.rating', 'company.ratings_count',
+        'company.sector', 'company.size_band', 'company.locations_count', 'company.uses_ecommerce', 'company.online_booking', 'company.has_customer_portal',
     ];
+
+    /** Strength of the evidence of a fact condition (findings are always observed). */
+    public const FACT_EVIDENCE = [
+        'company.sector' => 'inferred', 'company.size_band' => 'inferred', 'company.locations_count' => 'provider', 'company.uses_ecommerce' => 'observed',
+        'company.online_booking' => 'observed', 'company.has_customer_portal' => 'observed', 'company.has_website' => 'provider', 'company.category' => 'provider',
+        'company.rating' => 'provider', 'company.ratings_count' => 'provider', 'company.business_status' => 'provider',
+    ];
+
+    /** observed > declared > provider > inferred: the strongest evidence among the hits. @param list<array<string, mixed>> $evidence */
+    public static function evidenceType(array $evidence): ?string
+    {
+        $rank = ['observed' => 4, 'declared' => 3, 'provider' => 2, 'inferred' => 1];
+        $best = null;
+        foreach ($evidence as $e) {
+            $type = ($e['type'] ?? null) === 'fact' ? (self::FACT_EVIDENCE[$e['ref'] ?? ''] ?? 'declared') : 'observed';
+            if ($best === null || $rank[$type] > $rank[$best]) {
+                $best = $type;
+            }
+        }
+
+        return $best;
+    }
 
     /**
      * @return array{result: ?bool, evidence: list<array<string, mixed>>, confidence: float}

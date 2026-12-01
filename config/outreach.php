@@ -1,7 +1,8 @@
 <?php
 
 return [
-    'default_language' => 'it',
+    // Language of new drafts and of the default first-contact template (LeadScope 2.0: Spanish).
+    'default_language' => env('OUTREACH_DEFAULT_LANGUAGE', 'es'),
     'languages' => ['it' => 'Italiano', 'en' => 'English', 'es' => 'Español'],
     'daily_send_limit' => (int) env('OUTREACH_DAILY_SEND_LIMIT', 50),
     'unsubscribe_link_days' => (int) env('OUTREACH_UNSUBSCRIBE_LINK_DAYS', 365),

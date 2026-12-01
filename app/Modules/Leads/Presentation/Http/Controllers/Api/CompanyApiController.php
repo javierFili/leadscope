@@ -34,7 +34,7 @@ class CompanyApiController extends Controller
     {
         $this->authorize('view', $company);
 
-        return ApiResponse::success(new CompanyDetailResource($company->load(['contacts', 'sources', 'assignee'])));
+        return ApiResponse::success(new CompanyDetailResource($company->load(['contacts', 'sources', 'assignee', 'locations', 'group'])));
     }
 
     public function store(CompanyRequest $request): JsonResponse
@@ -45,7 +45,7 @@ class CompanyApiController extends Controller
             $this->service->addContact($company, ContactType::Email, $data['email'], 'manual', $data['email_source']);
         }
 
-        return ApiResponse::success(new CompanyDetailResource($company->fresh(['contacts', 'sources'])), 'Company created.', 201);
+        return ApiResponse::success(new CompanyDetailResource($company->fresh(['contacts', 'sources', 'locations', 'group'])), 'Company created.', 201);
     }
 
     public function update(CompanyRequest $request, Company $company): JsonResponse
@@ -56,7 +56,7 @@ class CompanyApiController extends Controller
             $this->service->addContact($company, ContactType::Email, $data['email'], 'manual', $data['email_source'] ?? null, primary: true);
         }
 
-        return ApiResponse::success(new CompanyDetailResource($company->fresh(['contacts', 'sources'])), 'Company updated.');
+        return ApiResponse::success(new CompanyDetailResource($company->fresh(['contacts', 'sources', 'locations', 'group'])), 'Company updated.');
     }
 
     public function destroy(Company $company): JsonResponse

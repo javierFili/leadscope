@@ -28,6 +28,7 @@ class DiscoveryResultItem extends Model
         'candidate' => 'array',
         'match_reasons' => 'array',
         'candidate_expires_at' => 'datetime',
+        'data_purged_at' => 'datetime',
         'resolved_at' => 'datetime',
     ];
 

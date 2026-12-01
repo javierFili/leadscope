@@ -18,6 +18,7 @@ import { usePolling } from '@/composables/usePolling';
 import { http, errorMessage } from '@/utils/http';
 import { fmtNumber, fmtRelative, fmtDate } from '@/utils/format';
 import { t, intlLocale } from '@/i18n';
+import { LOST_REASON } from '@/utils/labels';
 
 const props = defineProps({ cities: Array });
 useBreadcrumbs(() => [{ label: t('Dashboard') }]);
@@ -55,7 +56,7 @@ const KPIS = [
     { key: 'total_companies', label: 'Total Companies', icon: Building2, desc: 'All companies in the database', href: '/leads' },
     { key: 'new_leads', label: 'New Leads', icon: Sparkles, desc: 'Created in the selected period', href: '/leads/new' },
     { key: 'websites_analyzed', label: 'Websites Analyzed', icon: ScanSearch, desc: 'Analyses finished in the period', href: '/website-analyses' },
-    { key: 'high_opportunities', label: 'High Opportunities', icon: Target, desc: 'Opportunity score ≥ 70', href: '/leads?opportunity=high' },
+    { key: 'high_leads', label: 'High-potential leads', icon: Target, desc: 'Lead category strategic or high', href: '/leads?lead_category=high' },
     { key: 'reports_generated', label: 'Reports Generated', icon: FileChartColumn, desc: 'PDF versions in the period', href: '/reports' },
     { key: 'pending_emails', label: 'Pending Emails', icon: Mail, desc: 'Awaiting review or sending', href: '/emails/review' },
 ];
@@ -71,11 +72,11 @@ const lineData = computed(() => data.value && ({
 const lineOptions = { interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0 } }, y: { beginAtZero: true, grid: { color: '#F1F5F9' }, border: { display: false }, ticks: { precision: 0, maxTicksLimit: 5 } } } };
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 
-const OPP = [['high', 'High', '#1E40AF'], ['medium', 'Medium', '#3B82F6'], ['low', 'Low', '#93C5FD'], ['pending', 'Pending analysis', '#CBD5E1']];
-const oppTotal = computed(() => data.value ? sum(Object.values(data.value.opportunity_distribution)) : 0);
+const OPP = [['strategic', 'Strategic priority', '#1E3A8A'], ['high', 'High potential', '#1E40AF'], ['medium', 'Medium potential', '#3B82F6'], ['low', 'Low potential', '#93C5FD'], ['insufficient_data', 'Insufficient data', '#FCD34D'], ['pending', 'Not calculated', '#CBD5E1']];
+const oppTotal = computed(() => data.value ? sum(Object.values(data.value.lead_distribution)) : 0);
 const donutData = computed(() => data.value && ({
     labels: OPP.map((o) => t(o[1])),
-    datasets: [{ data: OPP.map((o) => data.value.opportunity_distribution[o[0]]), backgroundColor: OPP.map((o) => o[2]), borderColor: '#fff', borderWidth: 2, borderRadius: 3 }],
+    datasets: [{ data: OPP.map((o) => data.value.lead_distribution[o[0]]), backgroundColor: OPP.map((o) => o[2]), borderColor: '#fff', borderWidth: 2, borderRadius: 3 }],
 }));
 const scoreData = computed(() => data.value && ({
     labels: data.value.website_score_distribution.map((b) => b.label),
@@ -90,6 +91,8 @@ const activityData = computed(() => data.value && ({
     ],
 }));
 const barOptions = { plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true } } }, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 10, maxRotation: 0 } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#F1F5F9' }, border: { display: false } } } };
+const crmFunnelMax = computed(() => Math.max(1, data.value?.crm?.funnel?.[0]?.value ?? 1));
+const moneyList = (m) => Object.entries(m ?? {}).map(([c, v]) => `${fmtNumber(v, 2)} ${c}`).join(' · ') || '—';
 const funnelMax = computed(() => Math.max(1, data.value?.funnel?.[0]?.value ?? 1));
 const levelTone = { info: 'neutral', warning: 'warning', error: 'danger' };
 </script>
@@ -130,17 +133,17 @@ const levelTone = { info: 'neutral', warning: 'warning', error: 'danger' };
       </div>
     </div>
     <div class="card">
-      <div class="card-header plain"><div><div class="card-title">{{ $t('Opportunity Distribution') }}</div><div class="card-subtitle">{{ $t('Companies by opportunity level') }}</div></div></div>
+      <div class="card-header plain"><div><div class="card-title">{{ $t('Lead Score distribution') }}</div><div class="card-subtitle">{{ $t('Companies by lead category') }}</div></div></div>
       <div class="card-body donut-wrap">
         <div class="chart-box donut position-relative">
-          <ChartCanvas v-if="donutData && oppTotal" type="doughnut" :data="donutData" :options="{ cutout: '72%', plugins: { legend: { display: false } } }" :label="$t('Opportunity distribution')" />
+          <ChartCanvas v-if="donutData && oppTotal" type="doughnut" :data="donutData" :options="{ cutout: '72%', plugins: { legend: { display: false } } }" :label="$t('Lead Score distribution')" />
           <div class="donut-center"><strong>{{ fmtNumber(oppTotal) }}</strong><small>{{ $t('companies') }}</small></div>
         </div>
         <div v-if="data" class="donut-legend">
-          <Link v-for="o in OPP" :key="o[0]" class="item" :href="`/leads?opportunity=${o[0]}`">
+          <Link v-for="o in OPP" :key="o[0]" class="item" :href="o[0] === 'pending' ? '/leads' : `/leads?lead_category=${o[0]}`">
             <span class="legend-swatch" :style="{ background: o[2] }" /><span class="label">{{ $t(o[1]) }}</span>
-            <span class="value">{{ fmtNumber(data.opportunity_distribution[o[0]]) }}</span>
-            <span class="pct">{{ oppTotal ? Math.round(data.opportunity_distribution[o[0]] / oppTotal * 100) : 0 }}%</span>
+            <span class="value">{{ fmtNumber(data.lead_distribution[o[0]]) }}</span>
+            <span class="pct">{{ oppTotal ? Math.round(data.lead_distribution[o[0]] / oppTotal * 100) : 0 }}%</span>
           </Link>
         </div>
       </div>
@@ -149,7 +152,7 @@ const levelTone = { info: 'neutral', warning: 'warning', error: 'danger' };
 
   <section class="dash-grid split">
     <div class="card">
-      <div class="card-header plain"><div><div class="card-title">{{ $t('Lead Conversion Funnel') }}</div><div class="card-subtitle">{{ $t('From discovery to conversion · conversion vs. previous stage') }}</div></div></div>
+      <div class="card-header plain"><div><div class="card-title">{{ $t('Data funnel') }}</div><div class="card-subtitle">{{ $t('From discovery to conversion · conversion vs. previous stage') }}</div></div></div>
       <div class="card-body">
         <div v-if="data" class="funnel">
           <div v-for="(s, i) in data.funnel" :key="s.label" class="funnel-row">
@@ -164,6 +167,37 @@ const levelTone = { info: 'neutral', warning: 'warning', error: 'danger' };
     <div class="card">
       <div class="card-header plain"><div><div class="card-title">{{ $t('Website Score Distribution') }}</div><div class="card-subtitle">{{ $t('Analyzed companies by website quality') }}</div></div></div>
       <div class="card-body"><div class="chart-box bars"><ChartCanvas v-if="scoreData" type="bar" :data="scoreData" :options="{ plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#F1F5F9' } } } }" :label="$t('Website score distribution')" /></div></div>
+    </div>
+  </section>
+
+  <section v-if="data?.crm && can('crm.view')" class="dash-grid split">
+    <div class="card">
+      <div class="card-header plain"><div><div class="card-title">{{ $t('CRM funnel') }}</div><div class="card-subtitle">{{ $t('Deals that reached each stage · conversion vs. previous stage') }}</div></div><Link class="btn btn-white btn-sm" href="/crm">{{ $t('Open pipeline') }}</Link></div>
+      <div class="card-body">
+        <div class="funnel">
+          <div v-for="(s, i) in data.crm.funnel" :key="s.stage" class="funnel-row">
+            <div class="f-label"><span>{{ $t(s.label) }}</span><strong>{{ fmtNumber(s.value) }}</strong></div>
+            <div class="f-track"><div class="f-bar" :style="{ width: `${Math.max(2, s.value / crmFunnelMax * 100)}%`, opacity: 1 - i * 0.06 }" /></div>
+            <div class="f-conv">{{ i && data.crm.funnel[i - 1].value ? `${Math.round(s.value / data.crm.funnel[i - 1].value * 100)}%` : '' }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header plain"><div><div class="card-title">{{ $t('CRM outcomes') }}</div><div class="card-subtitle">{{ $t('Amounts are shown per currency') }}</div></div></div>
+      <div class="card-body">
+        <dl class="row fs-sm mb-0">
+          <dt class="col-7 fw-normal text-2">{{ $t('Open deals') }}</dt><dd class="col-5 text-end fw-semibold">{{ fmtNumber(data.crm.open) }}</dd>
+          <dt class="col-7 fw-normal text-2">{{ $t('Estimated pipeline') }}</dt><dd class="col-5 text-end">{{ moneyList(data.crm.pipeline_amount) }}</dd>
+          <dt class="col-7 fw-normal text-2">{{ $t('Won deals') }}</dt><dd class="col-5 text-end fw-semibold text-success">{{ fmtNumber(data.crm.won) }}</dd>
+          <dt class="col-7 fw-normal text-2">{{ $t('Real revenue won') }}</dt><dd class="col-5 text-end">{{ moneyList(data.crm.won_amount) }}</dd>
+          <dt class="col-7 fw-normal text-2">{{ $t('Lost deals') }}</dt><dd class="col-5 text-end fw-semibold">{{ fmtNumber(data.crm.lost) }}</dd>
+        </dl>
+        <div v-if="Object.keys(data.crm.lost_reasons).length" class="mt-3">
+          <div class="fs-xs text-2 mb-1">{{ $t('Lost reasons') }}</div>
+          <div v-for="(n, r) in data.crm.lost_reasons" :key="r" class="d-flex justify-content-between fs-xs"><span>{{ $t(LOST_REASON[r] ?? r) }}</span><strong>{{ n }}</strong></div>
+        </div>
+      </div>
     </div>
   </section>
 

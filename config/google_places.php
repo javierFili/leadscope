@@ -4,8 +4,9 @@ return [
     'enabled' => (bool) env('GOOGLE_PLACES_ENABLED', true),
     'api_key' => env('GOOGLE_PLACES_API_KEY'),
     'base_url' => 'https://places.googleapis.com/v1',
-    'language' => env('GOOGLE_PLACES_LANGUAGE', 'it'),
-    'region' => env('GOOGLE_PLACES_REGION', 'IT'),
+    // Defaults only: every search sends the language and country chosen in the search modal.
+    'language' => env('GOOGLE_PLACES_LANGUAGE', 'es'),
+    'region' => env('GOOGLE_PLACES_REGION', 'BO'),
     'timeout' => (int) env('GOOGLE_PLACES_TIMEOUT', 20),
     'rate_limit_per_minute' => (int) env('GOOGLE_PLACES_RATE_LIMIT_PER_MINUTE', 60),
     // Hard stop for cost control: requests per calendar month (0 = unlimited).
@@ -34,6 +35,17 @@ return [
     ],
 
     /*
+     | Billing SKU implied by a field mask (the most expensive field wins), per
+     | https://developers.google.com/maps/documentation/places/web-service/data-fields
+     | (checked 2026-11-30). Fields not listed are Essentials. Used only to record
+     | the cost of each request (UsageRecorder + provider_prices).
+     */
+    'sku_fields' => [
+        'enterprise' => ['websiteUri', 'nationalPhoneNumber', 'internationalPhoneNumber', 'rating', 'userRatingCount', 'regularOpeningHours', 'currentOpeningHours', 'priceLevel'],
+        'pro' => ['displayName', 'formattedAddress', 'shortFormattedAddress', 'types', 'primaryType', 'businessStatus', 'googleMapsUri', 'location', 'addressComponents'],
+    ],
+
+    /*
      | Persistence policy (see docs/INTEGRATIONS.md):
      | - place_id may be stored indefinitely.
      | - Any other Places content is cached at most `retention_days` and then either
@@ -41,5 +53,6 @@ return [
      */
     'retention_days' => (int) env('GOOGLE_PLACES_RETENTION_DAYS', 30),
     'refresh_on_expiry' => false,
-    'attribution' => 'Data © Google — Google Places API',
+    // Google Maps Platform attribution text (policies: "Google Maps", untranslated).
+    'attribution' => 'Google Maps',
 ];

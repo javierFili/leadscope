@@ -28,6 +28,7 @@ final class CompanyData
         public readonly ?float $rating = null,
         public readonly ?int $ratingsCount = null,
         public readonly ?string $description = null,
+        public readonly ?string $taxId = null,
     ) {}
 
     /** @return list<string> snake_case attribute names */
@@ -35,7 +36,7 @@ final class CompanyData
     {
         return ['name', 'business_category', 'website', 'phone', 'email', 'formatted_address', 'street', 'city', 'area',
             'region', 'postal_code', 'country', 'latitude', 'longitude', 'google_place_id', 'business_status', 'rating',
-            'ratings_count', 'description'];
+            'ratings_count', 'description', 'tax_id'];
     }
 
     /** @param array<string, mixed> $data */
@@ -61,6 +62,7 @@ final class CompanyData
             rating: isset($data['rating']) ? (float) $data['rating'] : null,
             ratingsCount: isset($data['ratings_count']) ? (int) $data['ratings_count'] : null,
             description: $data['description'] ?? null,
+            taxId: $data['tax_id'] ?? null,
         );
     }
 
@@ -87,6 +89,7 @@ final class CompanyData
             'rating' => $this->rating,
             'ratings_count' => $this->ratingsCount,
             'description' => $this->description,
+            'tax_id' => $this->taxId,
         ];
     }
 

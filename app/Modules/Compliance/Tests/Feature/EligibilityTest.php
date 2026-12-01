@@ -8,6 +8,7 @@ use App\Modules\Compliance\Domain\Contracts\CommunicationEligibilityInterface;
 use App\Modules\Compliance\Domain\DTOs\CommunicationContext;
 use App\Modules\Compliance\Domain\DTOs\EligibilityResult;
 use App\Modules\Compliance\Domain\Enums\EligibilityStatus;
+use App\Modules\Compliance\Domain\Models\ContactabilityRule;
 use App\Modules\Compliance\Domain\Models\SuppressionEntry;
 use App\Modules\Core\Domain\Enums\Role;
 use App\Modules\Core\Domain\Exceptions\BusinessRuleException;
@@ -23,11 +24,12 @@ class EligibilityTest extends TestCase
         parent::setUp();
         // Most tests cover the strict mode (documented legal basis required).
         config(['compliance.require_legal_basis' => true]);
+        $this->allowContact('IT');
     }
 
     private function evaluate(?string $email = 'owner@trattoria.example', ?string $source = 'Website contact page', bool $verified = false, ?int $companyId = null): EligibilityResult
     {
-        return app(CommunicationEligibilityInterface::class)->evaluate(new CommunicationContext($email, $companyId, contactSource: $source, contactFoundAt: now(), contactVerifiedAt: $verified ? now() : null));
+        return app(CommunicationEligibilityInterface::class)->evaluate(new CommunicationContext($email, $companyId, contactSource: $source, contactFoundAt: now(), contactVerifiedAt: $verified ? now() : null, countryCode: 'IT'));
     }
 
     private function service(): ComplianceService
@@ -128,6 +130,81 @@ class EligibilityTest extends TestCase
         $optOutSuppression = SuppressionEntry::where('source', 'opt_out')->first();
         $this->expectException(BusinessRuleException::class);
         $s->liftSuppression($optOutSuppression, 'try');
+    }
+
+    private function inCountry(?string $country, string $email = 'owner@empresa.example', string $channel = 'email'): EligibilityResult
+    {
+        return app(CommunicationEligibilityInterface::class)->evaluate(new CommunicationContext($email, null, contactSource: 'website — /contacto', channel: $channel, countryCode: $country));
+    }
+
+    public function test_unknown_country_or_missing_reviewed_rule_blocks_even_without_legal_basis_requirement(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        $this->assertSame(EligibilityStatus::Blocked, $this->inCountry(null)->status);
+        $this->assertStringContainsString('unknown', implode(' ', $this->inCountry(null)->reasons));
+
+        $this->assertSame(EligibilityStatus::Blocked, $this->inCountry('PE')->status);
+        $this->assertStringContainsString('no contactability rule', implode(' ', $this->inCountry('PE')->reasons));
+
+        $draft = $this->allowContact('PE', status: 'draft');
+        $this->assertSame(EligibilityStatus::Blocked, $this->inCountry('PE')->status);
+        $this->assertStringContainsString('pending review', implode(' ', $this->inCountry('PE')->reasons));
+
+        $draft->update(['status' => 'retired']);
+        $this->assertFalse($this->inCountry('pe')->eligible());
+        // A reviewed email rule does not open other channels.
+        $this->assertFalse($this->inCountry('IT', channel: 'whatsapp')->eligible());
+    }
+
+    public function test_reviewed_rule_is_recorded_in_the_result(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        $r = $this->inCountry('it');
+        $this->assertTrue($r->eligible());
+        $this->assertSame('IT', $r->rule['country']);
+        $this->assertSame('allowed_optout', $r->rule['rule']);
+        $this->assertSame('named_professional', $r->rule['recipient_type']);
+        $this->assertSame('published_official', $r->rule['source_type']);
+        $this->assertTrue($r->requirements['unsubscribe']);
+        $this->assertArrayHasKey('rule', $r->toArray());
+    }
+
+    public function test_global_setting_never_relaxes_stricter_rules(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        $this->allowContact('ES', 'consent_required');
+        $this->assertSame(EligibilityStatus::ContactFound, $this->inCountry('ES')->status);
+        $this->assertStringContainsString('Prior consent', implode(' ', $this->inCountry('ES')->reasons));
+
+        $this->service()->recordConsent(['email' => 'owner@empresa.example', 'purpose' => 'commercial_outreach', 'source' => 'Form', 'obtained_at' => now()->subDay(), 'evidence' => 'Signed form archived']);
+        $this->assertSame('consent', $this->inCountry('ES')->legalBasis);
+
+        $this->allowContact('CL', 'review_required');
+        $this->assertFalse($this->inCountry('CL', 'otro@empresa.example')->eligible());
+        $this->allowContact('BR', 'blocked');
+        $this->assertSame(EligibilityStatus::Blocked, $this->inCountry('BR')->status);
+    }
+
+    public function test_more_specific_and_newer_rules_win(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        $this->allowContact('MX', 'allowed_optout', recipientType: 'generic_corporate');
+        $this->allowContact('MX', 'consent_required', recipientType: 'any');
+        $this->assertTrue($this->inCountry('MX', 'info@empresa.example')->eligible());       // generic mailbox → specific row
+        $this->assertFalse($this->inCountry('MX', 'juan.perez@empresa.example')->eligible()); // named person → "any" row
+        $this->assertFalse($this->inCountry('MX', 'juan@gmail.com')->eligible());
+
+        ContactabilityRule::create(['country_code' => 'MX', 'channel' => 'email', 'recipient_type' => 'any', 'source_type' => 'any', 'rule' => 'allowed_optout', 'status' => 'reviewed', 'version' => 2]);
+        $this->assertTrue($this->inCountry('MX', 'juan.perez@empresa.example')->eligible());
+    }
+
+    public function test_channel_specific_suppression(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        SuppressionEntry::create(['email' => 'owner@empresa.example', 'channel' => 'phone', 'reason' => 'Asked by phone', 'source' => 'manual']);
+        $this->assertTrue($this->inCountry('IT')->eligible());
+        SuppressionEntry::create(['value_hash' => hash('sha256', 'owner@empresa.example'), 'reason' => 'Erased, keep blocking', 'source' => 'manual']);
+        $this->assertSame(EligibilityStatus::Suppressed, $this->inCountry('IT')->status);
     }
 
     public function test_signed_unsubscribe_flow(): void

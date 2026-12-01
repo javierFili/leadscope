@@ -48,7 +48,7 @@ class ResetLeadDataCommandTest extends TestCase
 
         $this->assertSame($users, DB::table('users')->count());
         $this->assertSame('Giulia', settings('email.sender_name'));
-        $this->assertSame(3, DB::table('email_templates')->count());
+        $this->assertSame(6, DB::table('email_templates')->count()); // 3 es + 3 it, configuration survives
         $this->assertSame(1, DB::table('suppression_entries')->count());
         $this->assertSame(1, Company::factory()->create()->id); // IDs restart
     }

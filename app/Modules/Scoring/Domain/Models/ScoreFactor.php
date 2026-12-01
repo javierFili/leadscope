@@ -10,5 +10,5 @@ class ScoreFactor extends Model
 
     protected $guarded = ['id'];
 
-    protected $casts = ['value' => 'float', 'contribution' => 'float', 'available' => 'boolean'];
+    protected $casts = ['value' => 'float', 'contribution' => 'float', 'available' => 'boolean', 'evidence' => 'array', 'confidence' => 'float'];
 }

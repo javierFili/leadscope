@@ -41,5 +41,14 @@
         <env name="ANTHROPIC_API_KEY" value="test-anthropic-key" force="true"/>
         <env name="GOOGLE_PLACES_API_KEY" value="test-places-key" force="true"/>
         <env name="PAGESPEED_API_KEY" value="test-pagespeed-key" force="true"/>
+        <env name="DEEPSEEK_API_KEY" value="test-deepseek-key" force="true"/>
+        <!-- Existing AI tests fake the Anthropic API; DeepSeek tests select their provider explicitly. -->
+        <env name="LLM_PROVIDER" value="anthropic" force="true"/>
     </php>
+    <groups>
+        <!-- Tests against REAL providers (cost money): run them only explicitly with the "live" group option. -->
+        <exclude>
+            <group>live</group>
+        </exclude>
+    </groups>
 </phpunit>

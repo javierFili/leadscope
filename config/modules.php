@@ -3,8 +3,10 @@
 use App\Modules\AIAnalysis\Providers\AIAnalysisServiceProvider;
 use App\Modules\Assessments\Providers\AssessmentsServiceProvider;
 use App\Modules\CommercialOpportunity\Providers\CommercialOpportunityServiceProvider;
+use App\Modules\CompanyIntelligence\Providers\CompanyIntelligenceServiceProvider;
 use App\Modules\Compliance\Providers\ComplianceServiceProvider;
 use App\Modules\Core\Providers\CoreServiceProvider;
+use App\Modules\Crm\Providers\CrmServiceProvider;
 use App\Modules\Dashboard\Providers\DashboardServiceProvider;
 use App\Modules\Discovery\Providers\DiscoveryServiceProvider;
 use App\Modules\Integrations\Providers\IntegrationsServiceProvider;
@@ -47,10 +49,12 @@ return [
         AssessmentsServiceProvider::class,
         SecurityAssessmentServiceProvider::class,
         TechnicalAssessmentServiceProvider::class,
+        CompanyIntelligenceServiceProvider::class,
         CommercialOpportunityServiceProvider::class,
         ReportsServiceProvider::class,
         ComplianceServiceProvider::class,
         OutreachServiceProvider::class,
+        CrmServiceProvider::class,
         DashboardServiceProvider::class,
     ],
 ];

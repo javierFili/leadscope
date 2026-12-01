@@ -19,7 +19,7 @@ import { fmtDate, fmtRelative, fmtBytes } from '@/utils/format';
 import { EMAIL_STATUS } from '@/utils/labels';
 import { t } from '@/i18n';
 
-const props = defineProps({ draftUuid: String, company: Object, variables: Array, templates: Array, assistant: Object, sender: Object, branding: { type: Object, default: () => ({}) }, mailer: String, requireReview: Boolean, requireLegalBasis: Boolean });
+const props = defineProps({ draftUuid: String, company: Object, variables: Array, templates: Array, assistant: Object, sender: Object, branding: { type: Object, default: () => ({}) }, senderMissing: { type: Object, default: () => ({ required: [], recommended: [] }) }, mailer: String, requireReview: Boolean, requireLegalBasis: Boolean });
 useBreadcrumbs(() => [{ label: t('Outreach'), href: '/emails/drafts' }, { label: t('Email Composer') }, { label: props.company.name }]);
 const { can, user } = usePermissions();
 
@@ -275,6 +275,15 @@ const requirements = computed(() => {
     items.push(props.mailer === 'smtp'
         ? { key: 'smtp', label: t('SMTP server'), ok: true, detail: t('Configured'), blocking: false }
         : { key: 'smtp', label: t('SMTP server'), ok: false, blocking: false, detail: t('The mailer is :mailer: emails are written to the log instead of being delivered.', { mailer: props.mailer }), action: can('integrations.manage') ? { label: t('View integrations'), href: '/integrations' } : null });
+
+    // Sender details live in Settings › Email: only what is missing is asked for.
+    const SENDER_LABELS = { sender_company: t('Company name'), footer_email: t('Contact email'), footer_phone: t('Phone'), footer_website: t('Website'), sender_name: t('Sender name') };
+    const fixSender = can('settings.manage') ? { label: t('Complete in Settings'), href: '/settings?section=email' } : null;
+    const required = props.senderMissing?.required ?? [];
+    const recommended = (props.senderMissing?.recommended ?? []).filter((k) => !required.includes(k));
+    if (required.length) items.push({ key: 'sender', label: t('Sender details'), ok: false, detail: t('Missing: :list', { list: required.map((k) => SENDER_LABELS[k] ?? k).join(', ') }), action: fixSender });
+    else if (recommended.length) items.push({ key: 'sender', label: t('Sender details'), ok: false, blocking: false, detail: t('Recommended to fill in: :list', { list: recommended.map((k) => SENDER_LABELS[k] ?? k).join(', ') }), action: fixSender });
+    else items.push({ key: 'sender', label: t('Sender details'), ok: true, detail: t('Complete') });
 
     return items;
 });

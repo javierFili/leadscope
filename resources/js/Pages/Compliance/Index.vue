@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, reactive, ref, watch } from 'vue';
-import { ShieldCheck, Search, Plus, CircleCheck, CircleX, Ban, UserX, Scale, FileSignature, TriangleAlert } from 'lucide-vue-next';
+import { ShieldCheck, Search, Plus, CircleCheck, CircleX, Ban, UserX, Scale, FileSignature, TriangleAlert, Grid3x3 } from 'lucide-vue-next';
+import ContactabilityMatrix from '@/Components/compliance/ContactabilityMatrix.vue';
 import PageHeader from '@/Components/PageHeader.vue';
 import Modal from '@/Components/Modal.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
@@ -14,19 +15,20 @@ import { fmtDate } from '@/utils/format';
 import { ELIGIBILITY } from '@/utils/labels';
 import { t } from '@/i18n';
 
-const props = defineProps({ purposes: Object, legalBases: Object, requireReviewWithConsent: Boolean });
+const props = defineProps({ purposes: Object, legalBases: Object, requireReviewWithConsent: Boolean, countries: { type: Object, default: () => ({}) } });
 useBreadcrumbs(() => [{ label: t('Outreach') }, { label: t('Compliance') }]);
 const { can } = usePermissions();
 
-const TABS = [['consents', 'Consents', FileSignature], ['reviews', 'Legal reviews', Scale], ['suppressions', 'Suppression list', Ban], ['opt-outs', 'Opt-outs', UserX]];
+const TABS = [['matrix', 'Contactability matrix', Grid3x3], ['consents', 'Consents', FileSignature], ['reviews', 'Legal reviews', Scale], ['suppressions', 'Suppression list', Ban], ['opt-outs', 'Opt-outs', UserX]];
 const ADD_LABEL = { consents: 'Add consent', reviews: 'Add legal review', suppressions: 'Add suppression list', 'opt-outs': 'Add opt-out' };
 const initialTab = new URLSearchParams(window.location.search).get('tab'); // deep links, e.g. ?tab=...
-const tab = ref(TABS.some(([k]) => k === initialTab) ? initialTab : 'consents');
+const tab = ref(TABS.some(([k]) => k === initialTab) ? initialTab : 'matrix');
 const rows = ref([]);
 const meta = ref(null);
 const search = ref('');
 const page = ref(1);
 async function load() {
+    if (tab.value === 'matrix') return; // the matrix component loads its own rows
     const { data } = await http.get(`/compliance/${tab.value}`, { params: { search: search.value || undefined, page: page.value } });
     rows.value = data.data; meta.value = data.meta;
 }
@@ -34,10 +36,10 @@ watch([tab, search], () => { page.value = 1; load(); });
 onMounted(load);
 
 // Eligibility check
-const check = reactive({ email: '', result: null, loading: false });
+const check = reactive({ email: '', country: '', result: null, loading: false });
 async function runCheck() {
     check.loading = true;
-    const data = await apiCall((h) => h.post('/compliance/check', { email: check.email }), { errorTitle: t('Check failed') });
+    const data = await apiCall((h) => h.post('/compliance/check', { email: check.email, country: check.country || null }), { errorTitle: t('Check failed') });
     check.result = data?.data ?? null;
     check.loading = false;
 }
@@ -74,8 +76,8 @@ const err = (k) => errors.value[k]?.[0];
 </script>
 
 <template>
-  <PageHeader :title="$t('Compliance')" :subtitle="$t('Legal basis, consents, reviews and suppression for commercial communications (GDPR · art. 130 Codice Privacy).')">
-    <template #actions><button v-if="can('compliance.manage')" class="btn btn-primary" @click="openModal"><Plus />{{ $t(ADD_LABEL[tab]) }}</button></template>
+  <PageHeader :title="$t('Compliance')" :subtitle="$t('Contactability rules by country, consents, legal reviews and suppression for commercial communications.')">
+    <template #actions><button v-if="can('compliance.manage') && tab !== 'matrix'" class="btn btn-primary" @click="openModal"><Plus />{{ $t(ADD_LABEL[tab]) }}</button></template>
   </PageHeader>
 
   <div class="row g-3 mb-3">
@@ -83,7 +85,7 @@ const err = (k) => errors.value[k]?.[0];
       <div class="card h-100">
         <div class="card-header"><div class="card-title"><ShieldCheck />{{ $t('Eligibility check') }}</div></div>
         <div class="card-body">
-          <form class="d-flex gap-2" @submit.prevent="runCheck"><input v-model="check.email" type="email" class="form-control" placeholder="name@company.it" required><button class="btn btn-white" :disabled="check.loading">{{ $t('Check') }}</button></form>
+          <form class="d-flex gap-2" @submit.prevent="runCheck"><input v-model="check.email" type="email" class="form-control" placeholder="name@company.it" required><select v-model="check.country" class="form-select" style="max-width: 130px" :aria-label="$t('Country')"><option value="">{{ $t('Country') }}</option><option v-for="(l, c) in countries" :key="c" :value="c">{{ c }}</option></select><button class="btn btn-white" :disabled="check.loading">{{ $t('Check') }}</button></form>
           <div v-if="check.result" class="mt-3">
             <StatusBadge :map="ELIGIBILITY" :value="check.result.status" />
             <ul class="list-unstyled fs-xs mt-2 mb-2 d-flex flex-column gap-1">
@@ -96,7 +98,7 @@ const err = (k) => errors.value[k]?.[0];
     </div>
     <div class="col-lg-7">
       <div class="callout info h-100"><ShieldCheck /><div>
-        <strong>{{ $t('How eligibility works.') }}</strong> {{ $t('Finding or technically verifying an address never authorizes marketing.') }} {{ $t('An email can be sent only when the contact source is documented') }} <strong>{{ $t('and') }}</strong> {{ requireReviewWithConsent ? $t('there is documented consent plus an approved legal review, or an approved legal review stating a valid basis (e.g. existing customer / soft spam).') : $t('there is documented consent, or an approved legal review stating a valid basis (e.g. existing customer / soft spam).') }}
+        <strong>{{ $t('How eligibility works.') }}</strong> {{ $t('Finding or technically verifying an address never authorizes marketing.') }} {{ $t('Each contact needs a reviewed rule of the contactability matrix for the country of the recipient; the rule decides whether opt-out is enough or consent, a legitimate-interest assessment or a legal review is required.') }} {{ $t('When a documented basis is required, the contact source must be documented') }} <strong>{{ $t('and') }}</strong> {{ requireReviewWithConsent ? $t('there is documented consent plus an approved legal review, or an approved legal review stating a valid basis (e.g. existing customer / soft spam).') : $t('there is documented consent, or an approved legal review stating a valid basis (e.g. existing customer / soft spam).') }}
         {{ $t('Opt-outs and suppressions always block sending, and eligibility is re-checked right before each email leaves the queue.') }} {{ $t('Every email includes a one-click unsubscribe link.') }}
       </div></div>
     </div>
@@ -104,6 +106,8 @@ const err = (k) => errors.value[k]?.[0];
 
   <div class="card">
     <div class="ls-tabs px-3"><button v-for="[k, l, icon] in TABS" :key="k" class="ls-tab" :class="{ active: tab === k }" @click="tab = k"><component :is="icon" />{{ $t(l) }}</button></div>
+    <ContactabilityMatrix v-if="tab === 'matrix'" :can-manage="can('compliance.rules.manage')" :countries="countries" />
+    <template v-else>
     <div class="leads-toolbar"><div class="input-icon leads-search"><Search /><input v-model="search" class="form-control" type="search" :placeholder="$t('Search email…')"></div></div>
     <div class="table-responsive">
       <table class="table align-middle">
@@ -127,6 +131,7 @@ const err = (k) => errors.value[k]?.[0];
       </table>
     </div>
     <Pagination v-if="meta" :meta="meta" @change="(p) => { page = p; load(); }" />
+    </template>
   </div>
 
   <Modal :open="!!modal" :title="$t(TABS.find(x => x[0] === modal)?.[1] ?? '')" :subtitle="$t('All entries are audited with the responsible user.')" size="lg" @close="modal = null">

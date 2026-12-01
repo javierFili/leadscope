@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } f
 import { Link, router } from '@inertiajs/vue3';
 import {
     ArrowLeft, ScanSearch, FileText, Mail, Pencil, Star, Utensils, MapPin, Globe, Phone, RefreshCw, MonitorSmartphone, Target,
-    LayoutGrid, Lightbulb, Building2, History, ChevronDown, Archive, Sparkles, Database, ShieldCheck, Receipt, Wrench, PlayCircle, FileChartColumn, Loader, TriangleAlert,
+    LayoutGrid, Lightbulb, Building2, History, ChevronDown, Archive, Sparkles, Database, ShieldCheck, Receipt, Wrench, PlayCircle, FileChartColumn, Loader, TriangleAlert, Briefcase, Brain, Gauge, Users,
 } from 'lucide-vue-next';
 import CompanyLogo from '@/Components/CompanyLogo.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
@@ -17,6 +17,10 @@ import SourcesTab from './Partials/SourcesTab.vue';
 import AssessmentTab from './Partials/AssessmentTab.vue';
 import CommercialTab from './Partials/CommercialTab.vue';
 import ReportsTab from './Partials/ReportsTab.vue';
+import ActivityTab from './Partials/ActivityTab.vue';
+import IntelligenceTab from './Partials/IntelligenceTab.vue';
+import LeadScoreTab from './Partials/LeadScoreTab.vue';
+import ContactsTab from './Partials/ContactsTab.vue';
 import { useBreadcrumbs } from '@/composables/useBreadcrumbs';
 import { usePermissions } from '@/composables/usePermissions';
 import { useLeadActions } from '@/composables/useLeadActions';
@@ -24,10 +28,10 @@ import { usePolling } from '@/composables/usePolling';
 import { http, apiCall } from '@/utils/http';
 import { toast } from '@/composables/useToast';
 import { fmtRelative } from '@/utils/format';
-import { COMMERCIAL_STATUS, OPPORTUNITY_LEVEL } from '@/utils/labels';
+import { COMMERCIAL_STATUS, LEAD_CATEGORY } from '@/utils/labels';
 import { t } from '@/i18n';
 
-const props = defineProps({ company: Object, statuses: Array, tab: String });
+const props = defineProps({ company: Object, statuses: Array, tab: String, crmOptions: { type: Object, default: null } });
 useBreadcrumbs(() => [{ label: t('Leads'), href: '/leads' }, { label: props.company.name }]);
 const { can } = usePermissions();
 const actions = useLeadActions();
@@ -41,6 +45,10 @@ const TABS = [
     { key: 'technical', label: 'Technical Analysis', icon: Wrench },
     { key: 'commercial', label: 'Commercial Opportunities', icon: Target },
     { key: 'reports', label: 'Reports', icon: FileChartColumn },
+    ...(props.crmOptions ? [{ key: 'activity', label: 'Activity & deals', icon: Briefcase }] : []),
+    { key: 'intelligence', label: 'Intelligence', icon: Brain },
+    { key: 'lead_score', label: 'Lead Score', icon: Gauge },
+    { key: 'contacts', label: 'People & contacts', icon: Users },
     { key: 'business', label: 'Business Information', icon: Building2 },
     { key: 'sources', label: 'Sources & History', icon: History },
 ];
@@ -53,15 +61,15 @@ function selectTab(key) {
 }
 
 // Shared data for all tabs (loaded in parallel, refreshed while work is running)
-const state = reactive({ scores: null, analyses: [], latest: null, ai: null, findings: null, reports: [], processes: [], loading: true });
+const state = reactive({ scores: null, lead: null, analyses: [], latest: null, ai: null, findings: null, reports: [], processes: [], loading: true });
 async function load() {
     const u = company.uuid;
     const get = (url) => http.get(url).then((r) => r.data.data).catch(() => null);
-    const [scores, analyses, ai, findings, reports, processes] = await Promise.all([
+    const [scores, analyses, ai, findings, reports, processes, lead] = await Promise.all([
         get(`/companies/${u}/scores`), get(`/companies/${u}/website-analyses`), can('analysis.view') ? get(`/companies/${u}/ai-analyses`) : null,
-        get(`/companies/${u}/findings`), can('reports.view') ? get(`/companies/${u}/reports`) : [], get(`/companies/${u}/processes`),
+        get(`/companies/${u}/findings`), can('reports.view') ? get(`/companies/${u}/reports`) : [], get(`/companies/${u}/processes`), get(`/companies/${u}/lead-score`),
     ]);
-    Object.assign(state, { scores, analyses: analyses ?? [], ai, findings, reports: reports ?? [], processes: processes ?? [] });
+    Object.assign(state, { scores, analyses: analyses ?? [], ai, findings, reports: reports ?? [], processes: processes ?? [], lead });
     state.latest = state.analyses[0] ? await get(`/website-analyses/${state.analyses[0].uuid}`) : null;
     state.loading = false;
 }
@@ -121,7 +129,7 @@ const hasAnalysis = computed(() => state.analyses.some((a) => ['completed', 'par
             </button>
             <div class="dropdown-menu"><button v-for="s in statuses" :key="s.value" class="dropdown-item" @click="setStatus(s.value)">{{ $t(s.label) }}</button></div>
           </div>
-          <StatusBadge :map="OPPORTUNITY_LEVEL" :value="company.opportunity_level" :dot="false" />
+          <StatusBadge v-if="company.lead_category" :map="LEAD_CATEGORY" :value="company.lead_category" :dot="false" />
           <span v-if="busy" class="badge badge-soft-primary"><RefreshCw class="spin" />{{ $t('Processing…') }}</span>
         </div>
         <div class="profile-meta">
@@ -131,8 +139,10 @@ const hasAnalysis = computed(() => state.analyses.some((a) => ['completed', 'par
           <span v-else class="text-3"><Globe />{{ $t('No website') }}</span>
           <span><Phone />{{ company.phone || '—' }}</span>
           <span><Mail />{{ company.email || $t('No email recorded') }}</span>
+          <span v-if="company.tax_id && company.tax_id_type !== 'PIVA'" :title="company.tax_id_source_reference ? $t('Found on :url', { url: company.tax_id_source_reference }) : null"><Receipt />{{ company.tax_id_type }} {{ company.tax_id }}</span>
+          <span v-if="company.locations_count > 1"><MapPin />{{ $t(':count locations', { count: company.locations_count }) }}</span>
           <span v-if="company.vat_number" :title="company.vat_source_reference ? $t('Found on :url', { url: company.vat_source_reference }) : null"><Receipt />{{ $t('VAT') }} IT{{ company.vat_number }}</span>
-          <span v-else class="text-3"><Receipt />{{ $t('No VAT number recorded') }}</span>
+          <span v-else-if="!company.tax_id" class="text-3"><Receipt />{{ $t('No fiscal id recorded') }}</span>
         </div>
         <div class="profile-sources">
           <span class="fs-xs text-2">{{ $t('Sources:') }}</span>
@@ -175,7 +185,7 @@ const hasAnalysis = computed(() => state.analyses.some((a) => ['completed', 'par
 
   <section class="score-grid">
     <ScoreCard kind="website" :result="state.scores?.website" :icon="MonitorSmartphone" />
-    <ScoreCard kind="opportunity" :result="state.scores?.opportunity" :icon="Target" />
+    <ScoreCard kind="lead" :result="state.lead?.result" :icon="Target" />
   </section>
 
   <nav class="ls-tabs profile-tabs" :aria-label="$t('Lead sections')">
@@ -193,5 +203,9 @@ const hasAnalysis = computed(() => state.analyses.some((a) => ['completed', 'par
     <AssessmentTab v-else-if="tab === 'technical'" :key="`technical-${tabKey}`" type="technical" />
     <CommercialTab v-else-if="tab === 'commercial'" :key="`commercial-${tabKey}`" />
     <ReportsTab v-else-if="tab === 'reports'" @generate="report" />
+    <ActivityTab v-else-if="tab === 'activity' && crmOptions" :crm-options="crmOptions" />
+    <IntelligenceTab v-else-if="tab === 'intelligence'" :key="`intel-${tabKey}`" />
+    <LeadScoreTab v-else-if="tab === 'lead_score'" :key="`lead-${tabKey}`" />
+    <ContactsTab v-else-if="tab === 'contacts'" :key="`contacts-${tabKey}`" @started="startPolling" />
   </template>
 </template>

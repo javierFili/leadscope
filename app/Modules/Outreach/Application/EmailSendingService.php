@@ -33,6 +33,7 @@ class EmailSendingService
         private readonly UnsubscribeLinks $unsubscribe,
         private readonly ActivityLogger $activity,
         private readonly CorrelationContext $correlation,
+        private readonly EmailBranding $branding,
     ) {}
 
     public function queue(EmailDraft $draft): EmailDelivery
@@ -45,6 +46,9 @@ class EmailSendingService
         }
         if ($draft->approved_version !== $draft->current_version) {
             throw new BusinessRuleException('The approved version is not the current one. Request a new review.', 'approval_outdated');
+        }
+        if ($this->branding->missingSenderDetails()['required']) {
+            throw new BusinessRuleException('Complete the sender details (company name and contact email) in Settings › Email before sending.', 'sender_details_missing');
         }
         $limit = (int) settings('email.daily_send_limit', config('outreach.daily_send_limit'));
         $today = EmailDelivery::query()->whereIn('status', ['queued', 'sending', 'sent'])->where('queued_at', '>=', now()->startOfDay())->count();
@@ -173,7 +177,7 @@ class EmailSendingService
     }
 
     /**
-     * Adds the internal copy address (Settings › Email › always_bcc, default info@solutiontec.it) as BCC.
+     * Adds the internal copy address (Settings › Email › always_bcc, empty by default = off) as BCC.
      * It is our own mailbox, so it is not subject to the recipient eligibility check.
      */
     private function bccWithInternalCopy(?array $bcc, ?string $to, ?array $cc): ?array

@@ -10,6 +10,7 @@ use App\Modules\Discovery\Application\Services\CityDirectory;
 use App\Modules\Discovery\Application\Services\DiscoveryProgressService;
 use App\Modules\Discovery\Application\Services\DiscoveryProviderRegistry;
 use App\Modules\Discovery\Application\Services\DiscoveryService;
+use App\Modules\Discovery\Application\Services\SectorDirectory;
 use App\Modules\Discovery\Domain\DTOs\DiscoveryCriteria;
 use App\Modules\Discovery\Domain\Models\DiscoveryResultItem;
 use App\Modules\Discovery\Domain\Models\DiscoveryRun;
@@ -51,12 +52,21 @@ class DiscoveryController extends Controller
         $data = $request->validate([
             'country' => ['required', 'string', 'size:2'],
             'q' => ['nullable', 'string', 'max:80'],
+            'region' => ['nullable', 'string', 'max:120'],
         ]);
 
-        return ApiResponse::success($cities->search($data['country'], $data['q'] ?? null));
+        return ApiResponse::success($cities->search($data['country'], $data['q'] ?? null, 20, $data['region'] ?? null));
     }
 
-    public function options(DiscoveryProviderRegistry $registry, UsageRecorder $usage, CityDirectory $cities): JsonResponse
+    /** Regions (departments/states) of a country with seeded cities. */
+    public function regions(Request $request, CityDirectory $cities): JsonResponse
+    {
+        Gate::authorize('discovery.view');
+
+        return ApiResponse::success($cities->regions($request->validate(['country' => ['required', 'string', 'size:2']])['country']));
+    }
+
+    public function options(DiscoveryProviderRegistry $registry, UsageRecorder $usage, CityDirectory $cities, SectorDirectory $sectors): JsonResponse
     {
         Gate::authorize('discovery.view');
         $active = (string) settings('discovery.active_provider', config('discovery.default_provider'));
@@ -64,7 +74,9 @@ class DiscoveryController extends Controller
         return ApiResponse::success([
             'countries' => array_map(fn ($l) => __($l), config('discovery.countries')),
             'categories' => array_map(fn ($l) => __($l), config('discovery.categories')),
+            'sectors' => $sectors->tree(),
             'languages' => array_map(fn ($l) => __($l), config('discovery.languages')),
+            'country_languages' => config('discovery.country_languages'),
             'max_results_limit' => (int) config('discovery.max_results_limit'),
             'max_radius_meters' => (int) config('discovery.max_radius_meters'),
             'default_radius_meters' => config('discovery.default_radius_meters'),
@@ -72,10 +84,10 @@ class DiscoveryController extends Controller
             'providers' => $registry->describe(),
             'active_provider' => $active,
             'defaults' => [
-                'country' => settings('general.default_country', 'IT'),
-                'city' => settings('discovery.default_city', 'Roma'),
+                'country' => settings('general.default_country', 'BO'),
+                'city' => settings('discovery.default_city', 'Santa Cruz de la Sierra'),
                 'category' => settings('discovery.default_category', 'restaurant'),
-                'language' => settings('discovery.default_language', 'it'),
+                'language' => settings('discovery.default_language') ?: DiscoveryCriteria::languageFor((string) settings('general.default_country', 'BO')),
                 'max_results' => (int) settings('discovery.default_max_results', 40),
             ],
             'usage' => [
@@ -85,9 +97,10 @@ class DiscoveryController extends Controller
         ]);
     }
 
-    public function store(StartDiscoveryRequest $request, DiscoveryService $service): JsonResponse
+    public function store(StartDiscoveryRequest $request, DiscoveryService $service, SectorDirectory $sectors): JsonResponse
     {
         $data = $request->validated();
+        $data = $sectors->applyToSearch($data, (string) ($data['language'] ?? DiscoveryCriteria::languageFor((string) $data['country'])));
         $run = $service->start(DiscoveryCriteria::fromArray($data), $data['provider'] ?? null);
 
         return ApiResponse::success(['uuid' => $run->uuid, 'label' => $run->label], 'Discovery queued. Results will appear as the job progresses.', 202);

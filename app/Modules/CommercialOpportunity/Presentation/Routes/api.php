@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\CommercialOpportunity\Presentation\Http\Controllers\CatalogController;
+use App\Modules\CommercialOpportunity\Presentation\Http\Controllers\LeadScoreController;
 use App\Modules\CommercialOpportunity\Presentation\Http\Controllers\OpportunityController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,3 +17,5 @@ Route::post('opportunity-catalog/services', [CatalogController::class, 'storeSer
 Route::patch('opportunity-catalog/services/{service}', [CatalogController::class, 'updateService'])->name('opportunity-catalog.services.update');
 Route::post('opportunity-catalog/signals', [CatalogController::class, 'storeSignal'])->name('opportunity-catalog.signals.store');
 Route::patch('opportunity-catalog/signals/{signal}', [CatalogController::class, 'updateSignal'])->name('opportunity-catalog.signals.update');
+Route::get('companies/{company}/lead-score', [LeadScoreController::class, 'show'])->name('companies.lead-score');
+Route::post('companies/{company}/lead-score', [LeadScoreController::class, 'recalculate'])->name('companies.lead-score.recalculate');

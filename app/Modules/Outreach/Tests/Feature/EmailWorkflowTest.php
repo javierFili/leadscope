@@ -15,6 +15,7 @@ use App\Modules\Outreach\Application\EmailSendingService;
 use App\Modules\Outreach\Database\Seeders\EmailTemplateSeeder;
 use App\Modules\Outreach\Domain\Models\EmailDelivery;
 use App\Modules\Outreach\Domain\Models\EmailDraft;
+use App\Modules\Outreach\Domain\Models\EmailTemplate;
 use App\Modules\Outreach\Jobs\RetryFailedEmailJob;
 use App\Modules\Outreach\Jobs\SendEmailJob;
 use App\Modules\Outreach\Mail\OutreachMail;
@@ -44,13 +45,16 @@ class EmailWorkflowTest extends TestCase
     {
         parent::setUp();
         config(['compliance.require_legal_basis' => true]);
+        $this->allowContact('IT');
+        // These tests follow an Italian lead; the default language is Spanish since LeadScope 2.0.
+        config(['outreach.default_language' => 'it']);
         Storage::fake('local');
         $this->seed(EmailTemplateSeeder::class);
         $this->analyst = $this->userWithRole(Role::Analyst, ['name' => 'Ana Lyst']);
         $this->reviewer = $this->userWithRole(Role::Reviewer);
         $this->admin = $this->userWithRole(Role::Administrator);
         $this->actingAs($this->admin);
-        app(SettingsRepository::class)->updateGroup('email', ['sender_name' => 'Giulia Bianchi', 'sender_company' => 'Solutiontec', 'signature_html' => '<p>Giulia Bianchi<br>Solutiontec</p>']);
+        app(SettingsRepository::class)->updateGroup('email', ['sender_name' => 'Giulia Bianchi', 'sender_company' => 'Solutiontec', 'signature_html' => '<p>Giulia Bianchi<br>Solutiontec</p>', 'footer_email' => 'info@solutiontec.it']);
         $this->company = Company::factory()->create(['name' => 'Trattoria Da Mario', 'website' => 'https://www.damario.example']);
         app(CompanyService::class)->addContact($this->company, ContactType::Email, 'info@damario.example', 'website', 'Contact page /contatti');
     }
@@ -165,9 +169,39 @@ class EmailWorkflowTest extends TestCase
         $this->assertSame(0, EmailDelivery::count());
     }
 
+    public function test_sending_requires_sender_details(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        $draft = $this->openDraft();
+        $this->approve($draft);
+        // Sender data removed after approval: the send itself must refuse.
+        app(SettingsRepository::class)->updateGroup('email', ['sender_company' => '']);
+        $this->actingAs($this->admin)->postJson("/api/v1/email-drafts/{$draft->uuid}/send")->assertUnprocessable()->assertJsonPath('code', 'sender_details_missing');
+        $this->assertSame(0, EmailDelivery::count());
+    }
+
+    public function test_recipient_country_without_reviewed_rule_blocks_sending(): void
+    {
+        config(['compliance.require_legal_basis' => false]);
+        $this->company->update(['country' => 'PE']);
+        $this->allowContact('PE', status: 'draft');
+        $draft = $this->openDraft();
+        $this->approve($draft);
+        $draft->refresh();
+        $this->assertSame('blocked', $draft->last_eligibility['status']);
+        $this->assertStringContainsString('pending review', implode(' ', $draft->last_eligibility['reasons']));
+        $this->actingAs($this->admin)->postJson("/api/v1/email-drafts/{$draft->uuid}/send")->assertUnprocessable()->assertJsonPath('code', 'not_eligible');
+        $this->assertSame(0, EmailDelivery::count());
+    }
+
     public function test_full_send_with_attachment_signature_and_unsubscribe(): void
     {
         Mail::fake();
+        // Sender contact data has no defaults since LeadScope 2.0: the owner fills it in (Settings › Email).
+        app(SettingsRepository::class)->updateGroup('email', [
+            'footer_team' => 'Il team Solutiontec', 'footer_email' => 'info@solutiontec.it',
+            'footer_phone' => '+39 06 456 658 57', 'always_bcc' => 'info@solutiontec.it',
+        ]);
         $draft = $this->openDraft();
         $report = Report::create(['company_id' => $this->company->id, 'type' => 'website_analysis', 'title' => 'Report', 'language' => 'it', 'status' => 'ready', 'current_version' => 1]);
         Storage::disk('local')->put('reports/x/r-v1.pdf', "%PDF-1.4\n%fake but valid header\n");
@@ -287,6 +321,9 @@ class EmailWorkflowTest extends TestCase
 
         $this->postJson("/api/v1/email-drafts/{$draft->uuid}/assistant/{$uuid}/apply")->assertOk()->assertJsonPath('data.subject', 'Alcune osservazioni sul sito di Trattoria');
         $this->assertSame('ai:shorter', $draft->versions()->first()->change_source);
+        // Fixed source notice (contact found on the website), never written by the AI.
+        $body = $draft->fresh()->body_html;
+        $this->assertTrue(str_contains($body, 'pubblicato sul vostro sito web') || str_contains($body, 'publicada en su sitio web'), $body);
     }
 
     public function test_new_ai_email_is_rewritten_by_the_marketing_review(): void
@@ -296,7 +333,7 @@ class EmailWorkflowTest extends TestCase
         $uuid = $this->postJson("/api/v1/email-drafts/{$draft->uuid}/assistant", ['action' => 'generate'])->assertStatus(202)->json('data.uuid');
         $ai = AiAnalysis::where('uuid', $uuid)->first();
         $this->assertTrue($ai->context['marketing_review']);
-        $this->assertStringContainsString('chatbot', $ai->context['agency_services']);
+        $this->assertStringContainsString('Desarrollo de CRM', $ai->context['agency_services']); // Astra Nexus services (Settings › AI)
 
         $reviewed = ['subject' => 'Più clienti per Trattoria, con meno lavoro'] + self::aiEmail();
         Http::fakeSequence('api.anthropic.com/*')
@@ -364,10 +401,22 @@ class EmailWorkflowTest extends TestCase
         $this->assertStringContainsString('inventato.example', $ai->fresh()->error_message);
     }
 
+    public function test_spanish_is_the_default_language_and_seeding_is_additive(): void
+    {
+        config(['outreach.default_language' => 'es']);
+        $this->seed(EmailTemplateSeeder::class); // idempotent: nothing duplicated
+        $this->assertSame(3, EmailTemplate::where('language', 'es')->count());
+        $this->assertSame(3, EmailTemplate::where('language', 'it')->count());
+
+        $draft = $this->openDraft();
+        $this->assertSame('es', $draft->language);
+        $this->assertSame('Trattoria Da Mario: algunas observaciones sobre su sitio web', $draft->subject);
+    }
+
     public function test_templates_crud_and_versioning(): void
     {
         $this->actingAs($this->analyst);
-        $this->getJson('/api/v1/email-templates')->assertOk()->assertJsonCount(3, 'data');
+        $this->getJson('/api/v1/email-templates')->assertOk()->assertJsonCount(6, 'data'); // 3 es + 3 it
         $this->postJson('/api/v1/email-templates', ['name' => 'X', 'language' => 'it', 'category' => 'other', 'subject' => 'S', 'body_html' => '<p>B</p>'])->assertForbidden();
 
         $this->actingAs($this->admin);

@@ -241,7 +241,7 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
         }
         $country = config("discovery.countries.{$criteria->country}") ?? $criteria->country;
 
-        return trim(implode(' ', array_filter([$what, $criteria->area, $criteria->city, $country])));
+        return trim(implode(' ', array_filter([$what, $criteria->area, $criteria->city, $criteria->region, $country])));
     }
 
     private function hasCircle(DiscoveryCriteria $criteria): bool
@@ -305,8 +305,12 @@ class GooglePlacesAdapter implements DiscoveryProviderInterface, HasPersistenceP
         if (($criteria->filters['exclude_closed'] ?? true) && $status === 'CLOSED_PERMANENTLY') {
             return [null, 'Permanently closed'];
         }
-        if (! empty($criteria->filters['only_with_website']) && empty($place['websiteUri'])) {
+        $website = $criteria->filters['website'] ?? (! empty($criteria->filters['only_with_website']) ? 'with' : 'any');
+        if ($website === 'with' && empty($place['websiteUri'])) {
             return [null, 'No website (filter)'];
+        }
+        if ($website === 'without' && ! empty($place['websiteUri'])) {
+            return [null, 'Has a website (filter)'];
         }
         if ($this->hasCircle($criteria) && isset($place['location']['latitude'], $place['location']['longitude'])
             && self::distanceMeters($criteria->latitude, $criteria->longitude, (float) $place['location']['latitude'], (float) $place['location']['longitude']) > $this->radius($criteria)) {

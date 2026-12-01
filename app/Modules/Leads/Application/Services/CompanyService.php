@@ -13,7 +13,9 @@ use App\Modules\Leads\Domain\Enums\ContactType;
 use App\Modules\Leads\Domain\Enums\MatchClassification;
 use App\Modules\Leads\Domain\Models\Company;
 use App\Modules\Leads\Domain\Models\CompanyContact;
+use App\Modules\Leads\Domain\Models\CompanyLocation;
 use App\Modules\Leads\Domain\Models\CompanyNote;
+use App\Modules\Leads\Domain\Models\CompanyPerson;
 use App\Modules\Leads\Domain\Models\CompanyStatusHistory;
 use App\Modules\Users\Domain\Models\User;
 use Illuminate\Support\Facades\Auth;
@@ -29,6 +31,7 @@ class CompanyService
         private readonly CompanyNormalizer $normalizer,
         private readonly DuplicateDetector $duplicates,
         private readonly ActivityLogger $activity,
+        private readonly TaxIdValidator $taxIds,
     ) {}
 
     /**
@@ -149,7 +152,7 @@ class CompanyService
     }
 
     /** Records a contact with its provenance. Finding a contact never implies permission to use it. */
-    public function addContact(Company $company, ContactType $type, string $value, string $source, ?string $sourceReference = null, ?string $label = null, bool $primary = false): CompanyContact
+    public function addContact(Company $company, ContactType $type, string $value, string $source, ?string $sourceReference = null, ?string $label = null, bool $primary = false, ?CompanyPerson $person = null, ?string $origin = null): CompanyContact
     {
         $normalized = match ($type) {
             ContactType::Email => strtolower(trim($value)),
@@ -161,7 +164,10 @@ class CompanyService
             throw new BusinessRuleException('This contact is already registered for the company.', 'duplicate_contact');
         }
 
-        return DB::transaction(function () use ($company, $type, $value, $normalized, $source, $sourceReference, $label, $primary) {
+        $origin ??= ContactClassifier::origin($source);
+        $origin = in_array($origin, ContactClassifier::ORIGINS, true) ? $origin : null;
+
+        return DB::transaction(function () use ($company, $type, $value, $normalized, $source, $sourceReference, $label, $primary, $person, $origin) {
             if ($primary) {
                 $company->contacts()->where('type', $type)->update(['is_primary' => false]);
             }
@@ -174,6 +180,14 @@ class CompanyService
                 'source_reference' => $sourceReference,
                 'is_primary' => $primary || ! $company->contacts()->where('type', $type)->exists(),
                 'created_by' => Auth::id(),
+                // Provenance (phase 3): where it comes from, when, until when, and what kind of recipient it is.
+                'company_person_id' => $person?->id,
+                'origin' => $origin,
+                'verification_status' => 'unverified',
+                'obtained_at' => now(),
+                'expires_at' => ($days = $origin ? config("contact_intelligence.retention_days.{$origin}") : null) ? now()->addDays((int) $days) : null,
+                'country_code' => $company->country,
+                'subject_type' => $type === ContactType::Email ? (fn ($t) => $t === 'any' ? null : $t)(ContactClassifier::emailSubjectType($normalized)) : null,
             ]);
             if ($type === ContactType::Email && $contact->is_primary) {
                 $company->update(['email' => $normalized]);
@@ -184,9 +198,13 @@ class CompanyService
         });
     }
 
-    public function verifyContact(CompanyContact $contact): CompanyContact
+    public function verifyContact(CompanyContact $contact, string $method = 'manual'): CompanyContact
     {
-        $contact->update(['verified_at' => now(), 'verified_by' => Auth::id()]);
+        // A contact is only "verified" with a documented method (an inferred address is never verified by default).
+        if (trim($method) === '') {
+            throw new BusinessRuleException('A verification method is required.', 'verification_method_required');
+        }
+        $contact->update(['verified_at' => now(), 'verified_by' => Auth::id(), 'verification_status' => 'verified', 'verification_method' => mb_substr($method, 0, 40)]);
         $this->activity->log('Leads', 'company.contact_verified', 'Contact :type verified', 'company', $contact->company_id, $contact->company_id, replace: ['type' => ['t' => str_replace('_', ' ', $contact->type->value)]]);
 
         return $contact;
@@ -203,6 +221,15 @@ class CompanyService
                 $company->update(['email' => $next?->normalized_value]);
             }
         });
+    }
+
+    /** Columns denormalized from Company Intelligence facts and the Lead Score (only for filtering and sorting). */
+    public const INTELLIGENCE_COLUMNS = ['sector_code', 'size_band', 'size_confidence', 'locations_count', 'lead_score', 'lead_category'];
+
+    /** @param array<string, mixed> $values */
+    public function recordIntelligence(Company $company, array $values): void
+    {
+        $company->forceFill(array_intersect_key($values, array_flip(self::INTELLIGENCE_COLUMNS)))->save();
     }
 
     /** Called by analysis/scoring modules to keep denormalized indicators on the company. */
@@ -233,6 +260,7 @@ class CompanyService
                 'vat_found_at' => now(),
             ])->save();
             $added['vat_number'] = true;
+            $this->recordTaxId($company, $vatNumber, 'website', $vatUrl);
             $this->activity->log('Leads', 'company.vat_found', 'VAT number found on the website of “:name”', 'company', $company->id, $company->id, replace: ['name' => $company->name]);
         }
         if ($emails !== [] && ! $company->contacts()->where('type', ContactType::Email)->exists()) {
@@ -271,6 +299,13 @@ class CompanyService
 
     private function mergeProviderData(Company $company, CompanyData $data, SourceData $source): Company
     {
+        // Another place of the same company (same domain/fiscal id, different Google place): a branch, not new company data.
+        if ($data->googlePlaceId && $company->google_place_id && $company->google_place_id !== $data->googlePlaceId) {
+            $this->recordLocation($company, $data, $source);
+            $this->attachSource($company, $data, $source);
+
+            return $company;
+        }
         $incoming = $this->derivedAttributes(array_filter($data->toArray(), fn ($v) => $v !== null && $v !== ''), $data->country);
         foreach ($incoming as $field => $value) {
             $isEmpty = $company->{$field} === null || $company->{$field} === '';
@@ -285,6 +320,45 @@ class CompanyService
         $this->attachSource($company, $data, $source);
 
         return $company;
+    }
+
+    /** Branch from a provider place. Provider coordinates/content expire with the source (≤ 30 days for Places). */
+    public function recordLocation(Company $company, CompanyData $data, SourceData $source): CompanyLocation
+    {
+        $location = CompanyLocation::updateOrCreate(
+            ['google_place_id' => $data->googlePlaceId],
+            [
+                'company_id' => $company->id, 'label' => mb_substr($data->name, 0, 200), 'formatted_address' => $data->formattedAddress ? mb_substr($data->formattedAddress, 0, 500) : null,
+                'city' => $data->city, 'region' => $data->region, 'country' => $data->country ? strtoupper($data->country) : $company->country,
+                'latitude' => $data->latitude, 'longitude' => $data->longitude, 'phone' => $data->phone ? mb_substr($data->phone, 0, 40) : null,
+                'source' => $source->provider, 'source_reference' => $source->externalId, 'fetched_at' => now(), 'expires_at' => $source->expiresAt,
+            ],
+        );
+        $this->refreshLocationsCount($company);
+        if ($location->wasRecentlyCreated) {
+            $this->activity->log('Leads', 'company.location_added', 'Branch added to “:name” (:city)', 'company', $company->id, $company->id, replace: ['name' => $company->name, 'city' => $data->city ?? '—']);
+        }
+
+        return $location;
+    }
+
+    /** locations_count = the main place + its branches. */
+    public function refreshLocationsCount(Company $company): void
+    {
+        $company->forceFill(['locations_count' => 1 + $company->locations()->count()])->save();
+    }
+
+    /** Fiscal id published by the company itself (website) or entered by a person. Never overwrites an existing one. */
+    public function recordTaxId(Company $company, string $raw, string $source, ?string $reference = null): bool
+    {
+        $tax = $this->taxIds->normalize($company->country, $raw);
+        if ($tax === null || ($company->tax_id !== null && $company->tax_id !== '')) {
+            return false;
+        }
+        $company->forceFill(['tax_id' => $tax['value'], 'tax_id_type' => $tax['type'], 'tax_id_source' => $source, 'tax_id_source_reference' => $reference ? mb_substr($reference, 0, 500) : null])->save();
+        $this->activity->log('Leads', 'company.tax_id_found', ':type found for “:name”', 'company', $company->id, $company->id, replace: ['type' => $tax['type'], 'name' => $company->name]);
+
+        return true;
     }
 
     private function attachSource(Company $company, CompanyData $data, SourceData $source): void
@@ -319,10 +393,18 @@ class CompanyService
             $attributes['website_domain'] = $this->normalizer->extractDomain($attributes['website']);
         }
         if (array_key_exists('phone', $attributes)) {
-            $attributes['phone_normalized'] = $this->normalizer->normalizePhone($attributes['phone'], $attributes['country'] ?? $country ?? 'IT');
+            $attributes['phone_normalized'] = $this->normalizer->normalizePhone($attributes['phone'], $attributes['country'] ?? $country);
         }
         if (isset($attributes['country'])) {
             $attributes['country'] = strtoupper($attributes['country']);
+        }
+        if (array_key_exists('tax_id', $attributes)) {
+            $tax = $this->taxIds->normalize($attributes['country'] ?? $country, $attributes['tax_id']);
+            $attributes['tax_id'] = $tax['value'] ?? null;
+            $attributes['tax_id_type'] = $tax['type'] ?? null;
+            if ($tax === null) {
+                unset($attributes['tax_id'], $attributes['tax_id_type']);
+            }
         }
         unset($attributes['email']); // emails are managed as contacts with provenance
 

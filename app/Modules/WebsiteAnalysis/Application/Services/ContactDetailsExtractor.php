@@ -2,6 +2,7 @@
 
 namespace App\Modules\WebsiteAnalysis\Application\Services;
 
+use App\Modules\Leads\Application\Services\TaxIdValidator;
 use App\Modules\WebsiteAnalysis\Domain\DTOs\FetchedPage;
 use DOMDocument;
 use DOMXPath;
@@ -31,10 +32,10 @@ class ContactDetailsExtractor
 
     private const EXTRA_PAGE = '/contatt|contact|dove-siamo|chi-siamo|about|note-legali|legal|privacy|impressum|azienda/';
 
-    /** @return array{emails: list<string>, vat_number: ?string, candidate_pages: list<string>} */
-    public function extract(FetchedPage $page): array
+    /** @return array{emails: list<string>, vat_number: ?string, tax_id: ?string, candidate_pages: list<string>} */
+    public function extract(FetchedPage $page, ?string $country = null): array
     {
-        $empty = ['emails' => [], 'vat_number' => null, 'candidate_pages' => []];
+        $empty = ['emails' => [], 'vat_number' => null, 'tax_id' => null, 'candidate_pages' => []];
         if (! str_contains(strtolower($page->headers['content-type'] ?? 'text/html'), 'html') || trim($page->body) === '') {
             return $empty;
         }
@@ -72,6 +73,7 @@ class ContactDetailsExtractor
         return [
             'emails' => $this->emails($deliberate, $this->emailsInText($text), $site),
             'vat_number' => $this->vatNumber($text, $jsonLd['vat']),
+            'tax_id' => $this->taxId($text, $jsonLd['vat'], $country),
             'candidate_pages' => $this->candidatePages($xpath, $page->finalUrl, $site),
         ];
     }
@@ -199,6 +201,42 @@ class ContactDetailsExtractor
         $best = max($counts);
 
         return (string) collect($found)->first(fn ($v) => $counts[$v] === $best);
+    }
+
+    /**
+     * Fiscal id of the company's country (NIT, RUC, RUT, CUIT, CNPJ, RFC…), from structured data or next to its label,
+     * accepted only when the country's check digit is valid. Most repeated wins, as for the VAT number.
+     *
+     * @param  list<string>  $structured
+     */
+    private function taxId(string $text, array $structured, ?string $country): ?string
+    {
+        $type = TaxIdValidator::typeFor($country);
+        if ($type === null || $type === 'PIVA') {
+            return null;
+        }
+        $validator = new TaxIdValidator;
+        $found = [];
+        foreach ($structured as $value) {
+            if ($tax = $validator->normalize($country, (string) $value)) {
+                $found[] = $tax['value'];
+            }
+        }
+        $label = '/\b'.preg_quote($type, '/').'\b/u';
+        if (preg_match_all($label, $text, $labels, PREG_OFFSET_CAPTURE)) {
+            foreach ($labels[0] as [$l, $offset]) {
+                $after = substr($text, $offset + strlen($l), 50);
+                if (preg_match('/^[^0-9A-Z]{0,12}([0-9A-Z][0-9A-Z.\-\/ ]{5,22}[0-9K])/u', $after, $m) && ($tax = $validator->normalize($country, $m[1]))) {
+                    $found[] = $tax['value'];
+                }
+            }
+        }
+        if ($found === []) {
+            return null;
+        }
+        $counts = array_count_values($found);
+
+        return (string) collect($found)->first(fn ($v) => $counts[$v] === max($counts));
     }
 
     /** @return list<string> same-site pages (contacts first, then legal pages) likely to show the details */

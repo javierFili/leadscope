@@ -9,10 +9,10 @@ use Illuminate\Support\Str;
 class CityDirectory
 {
     /** @return list<array{name: string, region: ?string, latitude: float, longitude: float, population: int}> */
-    public function search(string $country, ?string $term, int $limit = 20): array
+    public function search(string $country, ?string $term, int $limit = 20, ?string $region = null): array
     {
         $term = trim((string) $term);
-        $query = DiscoveryCity::query()->where('country_code', strtoupper($country));
+        $query = DiscoveryCity::query()->where('country_code', strtoupper($country))->when($region, fn ($q, $r) => $q->where('region', $r));
 
         if ($term !== '') {
             $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $term);
@@ -26,6 +26,13 @@ class CityDirectory
             ->get(['name', 'region', 'latitude', 'longitude', 'population'])
             ->map(fn (DiscoveryCity $c) => ['name' => $c->name, 'region' => $c->region, 'latitude' => $c->latitude, 'longitude' => $c->longitude, 'population' => $c->population])
             ->all();
+    }
+
+    /** @return list<string> regions (departments/states) of a country, alphabetically */
+    public function regions(string $country): array
+    {
+        return DiscoveryCity::query()->where('country_code', strtoupper($country))->whereNotNull('region')->where('region', '!=', '')
+            ->distinct()->orderBy('region')->pluck('region')->all();
     }
 
     /** @return list<string> country codes that have seeded cities */

@@ -30,21 +30,26 @@ class AiAnalysisService
     public function request(AiAnalysisType $type, Company $company, ?WebsiteAnalysis $analysis = null, array $context = []): AiAnalysis
     {
         if (! $this->generator->isConfigured()) {
-            throw new BusinessRuleException('The AI provider is not configured. Set ANTHROPIC_API_KEY in .env.', 'provider_not_configured');
+            throw new BusinessRuleException('The AI provider [:provider] is not configured. Set its API key in .env (see Integrations).', 'provider_not_configured', [], ['provider' => $this->generator->providerName()]);
+        }
+        $tier = $context['tier'] ?? (string) settings('ai.default_tier', config('llm.default_tier'));
+        if (! in_array($tier, ['basic', 'standard', 'deep'], true)) {
+            throw new BusinessRuleException('Unknown analysis tier.', 'invalid_tier');
         }
         $analysis ??= $this->latestUsableAnalysis($company);
         if (! $analysis && in_array($type, self::REQUIRES_WEBSITE_ANALYSIS, true)) {
             throw new BusinessRuleException('Run a website analysis before requesting this AI analysis.', 'analysis_required');
         }
 
-        return DB::transaction(function () use ($type, $company, $analysis, $context) {
+        return DB::transaction(function () use ($type, $company, $analysis, $context, $tier) {
             $ai = AiAnalysis::create([
                 'company_id' => $company->id,
                 'website_analysis_id' => $analysis?->id,
                 'type' => $type,
                 'status' => AiAnalysisStatus::Queued,
                 'provider' => $this->generator->providerName(),
-                'language' => $context['language'] ?? settings('ai.output_language', 'it'),
+                'tier' => $tier,
+                'language' => $context['language'] ?? settings('ai.output_language', 'es'),
                 'context' => $context ?: null,
                 'requested_by' => Auth::id(),
                 'correlation_id' => $this->correlation->get(),

@@ -21,7 +21,8 @@ class LeadPageController extends Controller
 
         return Inertia::render('Leads/Index', [
             'preset' => $preset,
-            'initialFilters' => (object) $request->only(['search', 'country', 'city', 'area', 'business_category', 'commercial_status', 'opportunity', 'contact', 'has_website', 'source', 'sort', 'direction']),
+            'initialFilters' => (object) $request->only(['search', 'country', 'city', 'area', 'business_category', 'commercial_status', 'opportunity', 'contact', 'has_website', 'source', 'sort', 'direction',
+                'sector', 'size_band', 'min_locations', 'lead_category', 'lead_score_min', 'technology', 'signal', 'service', 'email_type']),
             'filterOptions' => $query->filterOptions(),
             'presetCounts' => $query->presetCounts($request->user()),
             'statuses' => CommercialStatus::options(),
@@ -32,7 +33,7 @@ class LeadPageController extends Controller
     public function show(Request $request, Company $company): Response
     {
         $this->authorize('view', $company);
-        $company->load(['contacts', 'sources', 'assignee']);
+        $company->load(['contacts', 'sources', 'assignee', 'locations', 'group']);
 
         return Inertia::render('Leads/Show', [
             'company' => (new CompanyDetailResource($company))->resolve($request),
@@ -57,7 +58,7 @@ class LeadPageController extends Controller
         $this->authorize('update', $company);
 
         return Inertia::render('Leads/Form', [
-            'company' => (new CompanyDetailResource($company->load(['contacts', 'sources'])))->resolve($request),
+            'company' => (new CompanyDetailResource($company->load(['contacts', 'sources', 'locations', 'group'])))->resolve($request),
             'categories' => array_map(fn ($l) => __($l), config('discovery.categories')),
             'countries' => array_map(fn ($l) => __($l), config('discovery.countries')),
         ]);

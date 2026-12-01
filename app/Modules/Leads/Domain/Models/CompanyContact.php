@@ -17,7 +17,14 @@ class CompanyContact extends Model
         'type' => ContactType::class,
         'is_primary' => 'boolean',
         'verified_at' => 'datetime',
+        'obtained_at' => 'datetime',
+        'expires_at' => 'datetime',
     ];
+
+    public function person(): BelongsTo
+    {
+        return $this->belongsTo(CompanyPerson::class, 'company_person_id');
+    }
 
     public function company(): BelongsTo
     {

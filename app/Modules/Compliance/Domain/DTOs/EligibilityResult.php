@@ -15,6 +15,9 @@ final class EligibilityResult
         public readonly array $checks,
         public readonly array $reasons = [],
         public readonly ?string $legalBasis = null,
+        // Contactability rule applied (audit) and what the message must include/respect (source notice, prefix, hours…).
+        public readonly ?array $rule = null,
+        public readonly array $requirements = [],
     ) {}
 
     public function eligible(): bool
@@ -36,6 +39,6 @@ final class EligibilityResult
 
     public function toArray(): array
     {
-        return ['status' => $this->status->value, 'eligible' => $this->eligible(), 'legal_basis' => $this->legalBasis, 'checks' => $this->checks, 'reasons' => $this->reasons];
+        return ['status' => $this->status->value, 'eligible' => $this->eligible(), 'legal_basis' => $this->legalBasis, 'checks' => $this->checks, 'reasons' => $this->reasons, 'rule' => $this->rule, 'requirements' => $this->requirements];
     }
 }

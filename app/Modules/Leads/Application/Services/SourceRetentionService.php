@@ -9,13 +9,14 @@ use Illuminate\Support\Facades\DB;
 /**
  * Enforces provider retention (expires_at is set by each provider policy, e.g.
  * Google Places content ≤ 30 days). On expiry the raw snapshot is removed and
- * provider-only cached fields (rating, ratings_count) are cleared unless a
+ * provider-only cached fields (rating, ratings_count and, per decision D4 option b of
+ * 2026-12-01, the coordinates) are cleared unless a
  * still-valid source of the same provider exists. Identifiers allowed to be
  * kept indefinitely (e.g. Google place_id) are preserved.
  */
 class SourceRetentionService
 {
-    private const PROVIDER_CACHED_FIELDS = ['rating', 'ratings_count'];
+    private const PROVIDER_CACHED_FIELDS = ['rating', 'ratings_count', 'latitude', 'longitude'];
 
     public function __construct(private readonly ActivityLogger $activity) {}
 

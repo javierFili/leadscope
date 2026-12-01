@@ -6,12 +6,40 @@ use App\Modules\Outreach\Application\TemplateService;
 use App\Modules\Outreach\Domain\Models\EmailTemplate;
 use Illuminate\Database\Seeder;
 
-/** Initial Italian templates (configuration content, editable from the UI). */
+/**
+ * Initial templates (configuration content, editable from the UI): Spanish (default since
+ * LeadScope 2.0) and the original Italian ones. Idempotent and additive: a template is
+ * created only when no template with its name exists, so nothing is deleted or overwritten.
+ */
 class EmailTemplateSeeder extends Seeder
 {
     public function run(TemplateService $templates): void
     {
         $items = [
+            [
+                'name' => 'Primer contacto — revisión del sitio', 'language' => 'es', 'category' => 'first_contact',
+                'subject' => '{{company_name}}: algunas observaciones sobre su sitio web',
+                'body_html' => '<p>Estimado equipo de {{company_name}}:</p>'
+                    .'<p>Mi nombre es {{sender_name}} y trabajo en {{sender_company}}. Revisamos el sitio {{company_website}} con herramientas públicas de Google (PageSpeed Insights) y anotamos algunos puntos que podrían mejorar su presencia en internet, sobre todo para quienes lo visitan desde el celular.</p>'
+                    .'<p>Si el tema le interesa, con gusto le enviamos un breve informe con los resultados y algunas propuestas concretas, sin ningún compromiso.</p>'
+                    .'<p>{{signature}}</p>',
+            ],
+            [
+                'name' => 'Envío del informe de análisis', 'language' => 'es', 'category' => 'report_delivery',
+                'subject' => 'Análisis del sitio web de {{company_name}}',
+                'body_html' => '<p>Estimado equipo de {{company_name}}:</p>'
+                    .'<p>Como le comentamos, le enviamos adjunto el informe con los resultados del análisis de su sitio web, con las principales observaciones técnicas y algunas recomendaciones prioritarias.</p>'
+                    .'<p>Quedamos a su disposición para explicárselo en una breve llamada cuando le resulte más cómodo.</p>'
+                    .'<p>{{signature}}</p>',
+            ],
+            [
+                'name' => 'Seguimiento cordial', 'language' => 'es', 'category' => 'follow_up',
+                'subject' => 'Re: observaciones sobre el sitio de {{company_name}}',
+                'body_html' => '<p>Estimado equipo de {{company_name}}:</p>'
+                    .'<p>Le escribo brevemente para saber si tuvo oportunidad de leer nuestro mensaje anterior sobre su sitio web.</p>'
+                    .'<p>Si prefiere no recibir más comunicaciones, basta con indicárnoslo o usar el enlace al final de este correo.</p>'
+                    .'<p>{{signature}}</p>',
+            ],
             [
                 'name' => 'Primo contatto — analisi del sito', 'language' => 'it', 'category' => 'first_contact',
                 'subject' => '{{company_name}}: alcune osservazioni sul vostro sito web',

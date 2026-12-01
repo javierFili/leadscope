@@ -19,10 +19,18 @@ final class DiscoveryCriteria
         public readonly ?float $latitude = null,
         public readonly ?float $longitude = null,
         public readonly int $maxResults = 20,
-        public readonly string $language = 'it',
+        public readonly string $language = 'es',
         public readonly string $mode = 'text',
         public readonly array $filters = [],
+        public readonly ?string $sector = null,
+        public readonly ?string $region = null,
     ) {}
+
+    /** Default language of the results for a country (config discovery.country_languages, otherwise Spanish). */
+    public static function languageFor(string $country): string
+    {
+        return (string) (config('discovery.country_languages.'.strtoupper($country)) ?? 'es');
+    }
 
     /** @param array<string, mixed> $data */
     public static function fromArray(array $data): self
@@ -37,9 +45,11 @@ final class DiscoveryCriteria
             latitude: isset($data['latitude']) ? (float) $data['latitude'] : null,
             longitude: isset($data['longitude']) ? (float) $data['longitude'] : null,
             maxResults: (int) ($data['max_results'] ?? 20),
-            language: (string) ($data['language'] ?? 'it'),
+            language: (string) ($data['language'] ?? self::languageFor((string) $data['country'])),
             mode: (string) ($data['mode'] ?? 'text'),
             filters: (array) ($data['filters'] ?? []),
+            sector: $data['sector'] ?? null,
+            region: $data['region'] ?? null,
         );
     }
 
@@ -54,7 +64,7 @@ final class DiscoveryCriteria
             'country' => $this->country, 'city' => $this->city, 'area' => $this->area, 'category' => $this->category,
             'query' => $this->query, 'radius_meters' => $this->radiusMeters, 'latitude' => $this->latitude,
             'longitude' => $this->longitude, 'max_results' => $this->maxResults, 'language' => $this->language,
-            'mode' => $this->mode, 'filters' => $this->filters,
+            'mode' => $this->mode, 'filters' => $this->filters, 'sector' => $this->sector, 'region' => $this->region,
         ];
     }
 
@@ -66,6 +76,6 @@ final class DiscoveryCriteria
             default => 'Businesses',
         });
 
-        return __(':what in :where', ['what' => $what, 'where' => implode(', ', array_filter([$this->area, $this->city, $this->country]))]);
+        return __(':what in :where', ['what' => $what, 'where' => implode(', ', array_filter([$this->area, $this->city, $this->region, $this->country]))]);
     }
 }

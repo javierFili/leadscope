@@ -5,6 +5,7 @@ namespace App\Modules\Integrations\Application;
 use App\Modules\Integrations\Domain\Models\IntegrationLog;
 use App\Modules\Integrations\Domain\Models\ProviderUsageLog;
 use App\Modules\Integrations\Infrastructure\Anthropic\ClaudeClient;
+use App\Modules\Integrations\Infrastructure\DeepSeek\DeepSeekClient;
 use App\Modules\Integrations\Infrastructure\Dns\DnsOverHttpsClient;
 use App\Modules\Integrations\Infrastructure\GooglePlaces\GooglePlacesClient;
 use App\Modules\Integrations\Infrastructure\PageSpeed\PageSpeedClient;
@@ -21,7 +22,34 @@ class IntegrationStatusService
         private readonly SmtpConnectionTester $smtp,
         private readonly WebRiskClient $webrisk,
         private readonly DnsOverHttpsClient $doh,
+        private readonly DeepSeekClient $deepseek,
+        private readonly LlmGateway $llm,
+        private readonly BudgetGuard $budget,
     ) {}
+
+    /**
+     * Costs of the current month: budgets with spend, and usage grouped by provider + SKU.
+     *
+     * @return array{month: string, budgets: list<array<string, mixed>>, by_sku: list<array<string, mixed>>, total: float, unpriced_rows: int}
+     */
+    public function costs(): array
+    {
+        $rows = ProviderUsageLog::query()->where('created_at', '>=', now()->startOfMonth())
+            ->selectRaw('provider, sku, unit, SUM(quantity) as quantity, SUM(estimated_cost_usd) as cost, COUNT(*) as calls, SUM(estimated_cost_usd IS NULL) as unpriced')
+            ->groupBy('provider', 'sku', 'unit')->orderBy('provider')->get();
+
+        return [
+            'month' => now()->format('Y-m'),
+            'budgets' => $this->budget->status(),
+            'by_sku' => $rows->map(fn ($r) => [
+                'provider' => $r->provider, 'sku' => $r->sku, 'unit' => $r->unit, 'quantity' => (int) $r->quantity,
+                'cost' => $r->cost !== null ? round((float) $r->cost, 4) : null, 'calls' => (int) $r->calls,
+            ])->values()->all(),
+            'total' => round((float) $rows->sum('cost'), 4),
+            // Rows whose cost is unknown (no price for the SKU): reported, never counted as zero.
+            'unpriced_rows' => (int) $rows->sum('unpriced'),
+        ];
+    }
 
     /** @return list<array<string, mixed>> */
     public function all(): array
@@ -30,6 +58,7 @@ class IntegrationStatusService
             'google_places' => (bool) config('google_places.enabled'),
             'pagespeed' => (bool) config('pagespeed.enabled'),
             'anthropic' => (bool) config('anthropic.enabled'),
+            'deepseek' => (bool) config('deepseek.enabled'),
             'smtp' => config('mail.default') === 'smtp',
             'webrisk' => (bool) config('webrisk.enabled'),
             'dns_over_https' => (bool) config('dns_over_https.enabled'),
@@ -38,6 +67,7 @@ class IntegrationStatusService
             'google_places' => $this->places->isConfigured(),
             'pagespeed' => $this->pagespeed->isConfigured(),
             'anthropic' => $this->claude->isConfigured(),
+            'deepseek' => $this->deepseek->isConfigured(),
             'smtp' => $this->smtp->isConfigured(),
             'webrisk' => $this->webrisk->isConfigured(),
             'dns_over_https' => $this->doh->isConfigured(),
@@ -46,6 +76,7 @@ class IntegrationStatusService
             'google_places' => ['Language' => config('google_places.language'), 'Region' => config('google_places.region'), 'Retention' => config('google_places.retention_days').' days', 'Monthly limit' => (string) settings('discovery.monthly_request_limit', config('google_places.monthly_request_limit'))],
             'pagespeed' => ['Strategies' => 'mobile, desktop', 'Timeout' => config('pagespeed.timeout').' s'],
             'anthropic' => ['Model' => $this->claude->configuredModel(), 'Max tokens' => (string) settings('ai.max_tokens', config('anthropic.max_tokens')), 'Effort' => (string) settings('ai.effort', config('anthropic.effort')), 'API version' => config('anthropic.api_version'), 'Refusal fallback' => config('anthropic.refusal_fallback') ? 'on' : 'off'],
+            'deepseek' => ['Active provider' => $this->llm->activeProvider() === 'deepseek' ? 'yes' : 'no', 'Models' => implode(', ', (array) config('deepseek.available_models')), 'Timeout' => config('deepseek.timeout').' s'],
             'webrisk' => ['Threat types' => implode(', ', (array) config('webrisk.threat_types')), 'Timeout' => config('webrisk.timeout').' s'],
             'dns_over_https' => ['Endpoint' => (string) config('dns_over_https.endpoint'), 'Use' => 'DNSSEC check only'],
             'smtp' => ['Mailer' => (string) config('mail.default'), 'Host' => (string) (config('mail.mailers.smtp.host') ?: '—'), 'Port' => (string) config('mail.mailers.smtp.port'), 'From' => (string) (config('mail.from.address') ?: '—')],

@@ -81,7 +81,7 @@ async function resolve(item, decision) {
           <tbody>
             <tr v-if="!results.length"><td colspan="4"><EmptyState :icon="CircleCheck" :title="run.status === 'running' || run.status === 'queued' ? $t('Waiting for results…') : $t('No results in this view')" /></td></tr>
             <tr v-for="r in results" :key="r.id">
-              <td><div class="cell-strong">{{ r.name }}</div><div class="cell-sub">{{ r.address || r.skip_reason }}</div></td>
+              <td><div class="cell-strong">{{ r.name || $t('Data removed (Google retention policy)') }}</div><div class="cell-sub">{{ r.address || r.skip_reason }}</div></td>
               <td>
                 <StatusBadge :label="$t(ACTION[r.action][0])" :tone="ACTION[r.action][1]" />
                 <div v-if="r.company" class="mt-1"><Link class="link fs-xs" :href="`/leads/${r.company.uuid}`">{{ $t('Open :name', { name: r.company.name }) }}</Link></div>

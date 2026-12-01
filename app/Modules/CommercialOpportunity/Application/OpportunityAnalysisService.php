@@ -105,6 +105,7 @@ class OpportunityAnalysisService
                     'company_id' => $company->id, 'opportunity_signal_definition_id' => $s->definition->id, 'code' => $s->code(), 'name' => $s->definition->name,
                     'category' => $s->definition->category, 'need' => $s->definition->need, 'priority' => $s->definition->priority,
                     'confidence' => $s->confidence, 'relevance' => $s->relevance, 'evidence' => array_slice($s->evidence, 0, 15),
+                    'evidence_type' => SignalRuleEvaluator::evidenceType($s->evidence),
                 ]);
             }
             foreach ($services as $s) {

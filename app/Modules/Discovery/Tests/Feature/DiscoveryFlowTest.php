@@ -90,6 +90,21 @@ class DiscoveryFlowTest extends TestCase
         Http::assertSent(fn (Request $r) => ($r['pageToken'] ?? null) === 'TOKEN2' && $r['pageSize'] === 11);
     }
 
+    public function test_language_and_region_follow_the_country_of_the_search(): void
+    {
+        Http::fake(['places.googleapis.com/v1/places:searchText' => Http::response(['places' => []])]);
+        $criteria = $this->criteria(['country' => 'PE', 'city' => 'Arequipa', 'area' => null, 'query' => 'Ferretería']);
+        unset($criteria['language']);
+        app(GooglePlacesAdapter::class)->search(DiscoveryCriteria::fromArray($criteria));
+        Http::assertSent(fn (Request $r) => $r['languageCode'] === 'es' && $r['regionCode'] === 'PE' && $r['textQuery'] === 'Ferretería Arequipa Peru');
+
+        $this->assertSame('pt', DiscoveryCriteria::fromArray(['country' => 'br', 'city' => 'Recife'])->language);
+        $this->assertSame('es', DiscoveryCriteria::fromArray(['country' => 'BO', 'city' => 'La Paz'])->language);
+
+        $this->actingAsRole(Role::Analyst);
+        $this->getJson('/api/v1/discovery/options')->assertOk()->assertJsonPath('data.country_languages.BR', 'pt')->assertJsonPath('data.countries.PE', 'Peru');
+    }
+
     public function test_map_circle_restricts_the_text_search_and_drops_places_outside_the_radius(): void
     {
         Http::fake(['places.googleapis.com/v1/places:searchText' => Http::response(['places' => [
@@ -166,10 +181,16 @@ class DiscoveryFlowTest extends TestCase
         $this->getJson('/api/v1/discovery/cities?country=IT&q=rom')->assertOk()->assertJsonPath('data.0.name', 'Roma')->assertJsonPath('data.0.region', 'Lazio');
         $this->getJson('/api/v1/discovery/cities?country=ES&q=cordoba')->assertOk()->assertJsonPath('data.0.name', 'Córdoba');
         $this->getJson('/api/v1/discovery/cities?country=BO')->assertOk()->assertJsonPath('data.0.name', 'La Paz');
+        // Latin America (GeoNames cities500): every configured LatAm country has seeded cities.
+        foreach (['PE', 'CL', 'AR', 'BR', 'PY', 'UY', 'CO', 'EC', 'VE', 'MX', 'GT', 'SV', 'HN', 'NI', 'CR', 'PA', 'BZ'] as $country) {
+            $this->assertGreaterThan(50, DiscoveryCity::where('country_code', $country)->count(), $country);
+        }
+        $this->getJson('/api/v1/discovery/cities?country=PE&q=arequipa')->assertOk()->assertJsonPath('data.0.name', 'Arequipa');
+        $this->getJson('/api/v1/discovery/cities?country=BO&q=santa cruz')->assertOk()->assertJsonPath('data.0.region', 'Santa Cruz');
         $this->getJson('/api/v1/discovery/cities?country=IT&q=%25')->assertOk()->assertJsonCount(0, 'data'); // LIKE wildcards escaped
 
         $options = $this->getJson('/api/v1/discovery/options')->assertOk();
-        $this->assertSame(['BO', 'ES', 'IT'], collect($options->json('data.countries_with_cities'))->sort()->values()->all());
+        $this->assertSame(['AR', 'BO', 'BR', 'BZ', 'CL', 'CO', 'CR', 'EC', 'ES', 'GT', 'HN', 'IT', 'MX', 'NI', 'PA', 'PE', 'PY', 'SV', 'UY', 'VE'], collect($options->json('data.countries_with_cities'))->sort()->values()->all());
         $this->assertArrayHasKey('BO', $options->json('data.countries'));
 
         $this->seed(DiscoveryCitySeeder::class); // idempotent
@@ -331,6 +352,24 @@ class DiscoveryFlowTest extends TestCase
 
         $this->actingAsRole(Role::Analyst);
         $this->postJson("/api/v1/discovery-results/{$item->id}/resolve", ['decision' => 'create'])->assertUnprocessable()->assertJsonPath('code', 'candidate_expired');
+    }
+
+    public function test_places_name_and_address_are_purged_after_the_retention_period(): void
+    {
+        $run = DiscoveryRun::create(['provider' => 'google_places', 'status' => 'completed', 'criteria' => $this->criteria(), 'label' => 'x', 'max_results' => 5]);
+        $old = $run->results()->create(['external_id' => 'old', 'name' => 'Bar Viejo', 'address' => 'Calle 1', 'match_classification' => 'new', 'action' => 'created']);
+        $old->forceFill(['created_at' => now()->subDays(31)])->save();
+        $recent = $run->results()->create(['external_id' => 'new', 'name' => 'Bar Nuevo', 'address' => 'Calle 2', 'match_classification' => 'new', 'action' => 'created']);
+
+        $this->artisan('discovery:purge-expired-candidates --dry-run')->expectsOutputToContain('name/address of 1')->assertSuccessful();
+        $this->assertSame('Bar Viejo', $old->fresh()->name);
+
+        $this->artisan('discovery:purge-expired-candidates')->assertSuccessful();
+        $this->assertSame('', $old->fresh()->name);
+        $this->assertNull($old->fresh()->address);
+        $this->assertNotNull($old->fresh()->data_purged_at);
+        $this->assertSame('old', $old->fresh()->external_id); // place_id kept
+        $this->assertSame('Bar Nuevo', $recent->fresh()->name);
     }
 
     public function test_options_and_pages(): void

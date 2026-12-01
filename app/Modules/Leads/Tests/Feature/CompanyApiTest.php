@@ -207,7 +207,7 @@ class CompanyApiTest extends TestCase
     {
         $service = app(CompanyService::class);
         $result = $service->upsertFromProvider(
-            CompanyData::fromArray(['name' => 'Bar Luna', 'google_place_id' => 'gp-9', 'rating' => 4.1, 'ratings_count' => 120]),
+            CompanyData::fromArray(['name' => 'Bar Luna', 'google_place_id' => 'gp-9', 'rating' => 4.1, 'ratings_count' => 120, 'latitude' => -17.78, 'longitude' => -63.18]),
             new SourceData('google_places', externalId: 'gp-9', payload: ['displayName' => 'Bar Luna'], expiresAt: now()->subDay()),
         );
 
@@ -216,6 +216,9 @@ class CompanyApiTest extends TestCase
         $company = $result->company->fresh();
         $this->assertNull($company->rating);
         $this->assertNull($company->ratings_count);
+        $this->assertNull($company->latitude);   // D4 (b): Places coordinates expire too
+        $this->assertNull($company->longitude);
+        $this->assertSame('Bar Luna', $company->name);
         $this->assertSame('gp-9', $company->google_place_id); // place_id may be stored indefinitely
         $source = $company->sources()->first();
         $this->assertNull($source->payload);

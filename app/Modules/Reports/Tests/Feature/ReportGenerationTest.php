@@ -7,6 +7,7 @@ use App\Modules\Core\Domain\Enums\Role;
 use App\Modules\Leads\Domain\Models\Company;
 use App\Modules\Reports\Domain\Models\Report;
 use App\Modules\Reports\Jobs\GenerateReportJob;
+use App\Modules\Settings\Application\SettingsRepository;
 use App\Modules\WebsiteAnalysis\Tests\PageSpeedFixtures;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -69,6 +70,8 @@ class ReportGenerationTest extends TestCase
     {
         config(['anthropic.api_key' => 'test-anthropic-key']);
         $this->actingAsRole(Role::Analyst);
+        // Automatic AI after the website analysis is off by default since LeadScope 2.0 (cost control).
+        app(SettingsRepository::class)->updateGroup('ai', ['auto_run_after_website_analysis' => true]);
         $company = Company::factory()->create(['website' => 'https://www.trattoria.example', 'website_domain' => 'trattoria.example']);
         Http::fake([
             'www.googleapis.com/pagespeedonline/*' => Http::response(self::psiResponse()),

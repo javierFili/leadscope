@@ -17,6 +17,7 @@ return [
             'emails.view', 'emails.create', 'emails.update', 'emails.submit',
             'templates.view',
             'compliance.view',
+            'crm.view', 'crm.manage',
             'activity.view',
         ],
         'reviewer' => [
@@ -24,6 +25,7 @@ return [
             'emails.view', 'emails.review',
             'templates.view',
             'compliance.view', 'compliance.manage',
+            'crm.view',
             'activity.view',
         ],
     ],
@@ -35,8 +37,9 @@ return [
         'reports.view', 'reports.generate',
         'emails.view', 'emails.create', 'emails.update', 'emails.submit', 'emails.review', 'emails.send',
         'templates.view', 'templates.manage',
-        'compliance.view', 'compliance.manage',
+        'compliance.view', 'compliance.manage', 'compliance.rules.manage',
+        'crm.view', 'crm.manage',
         'activity.view', 'audit.view',
-        'settings.manage', 'integrations.manage', 'users.manage', 'system.errors',
+        'settings.manage', 'integrations.manage', 'costs.manage', 'users.manage', 'system.errors',
     ],
 ];

@@ -68,37 +68,45 @@ class WebsiteAnalysisPipeline
     {
         try {
             $company = $analysis->company;
-            $needVat = $company->vat_number === null || $company->vat_number === '';
+            $italian = in_array(strtoupper((string) $company->country), ['IT', ''], true);
+            $needVat = $italian && ($company->vat_number === null || $company->vat_number === '');
+            $needTax = ! $italian && ($company->tax_id === null || $company->tax_id === '');
             $needEmail = ! $company->contacts()->where('type', ContactType::Email)->exists();
-            if (! $needVat && ! $needEmail) {
+            if (! $needVat && ! $needTax && ! $needEmail) {
                 return;
             }
 
-            $vat = $vatUrl = $emailsUrl = null;
+            $vat = $vatUrl = $emailsUrl = $tax = $taxUrl = null;
             $emails = [];
-            $found = $this->details->extract($homepage);
+            $found = $this->details->extract($homepage, $company->country);
             $candidates = $found['candidate_pages'];
             $page = $homepage;
             for ($i = 0; ; $i++) {
                 if ($vat === null && $found['vat_number'] !== null) {
                     [$vat, $vatUrl] = [$found['vat_number'], $page->finalUrl];
                 }
+                if ($tax === null && ($found['tax_id'] ?? null) !== null) {
+                    [$tax, $taxUrl] = [$found['tax_id'], $page->finalUrl];
+                }
                 if ($emails === [] && $found['emails'] !== []) {
                     [$emails, $emailsUrl] = [$found['emails'], $page->finalUrl];
                 }
-                if (((! $needVat || $vat !== null) && (! $needEmail || $emails !== [])) || ! isset($candidates[$i])) {
+                if (((! $needVat || $vat !== null) && (! $needTax || $tax !== null) && (! $needEmail || $emails !== [])) || ! isset($candidates[$i])) {
                     break;
                 }
                 try {
                     $page = $this->fetcher->fetch($candidates[$i], 8);
-                    $found = $this->details->extract($page);
+                    $found = $this->details->extract($page, $company->country);
                 } catch (Throwable) {
-                    $found = ['emails' => [], 'vat_number' => null];
+                    $found = ['emails' => [], 'vat_number' => null, 'tax_id' => null];
                 }
             }
 
             $added = $this->companies->recordWebsiteDetails($company, $needVat ? $vat : null, $vatUrl, $needEmail ? $emails : [], $emailsUrl);
-            Log::channel('analysis')->info('analysis.business_details', ['analysis' => $analysis->uuid, 'vat_added' => $added['vat_number'], 'emails_added' => $added['emails'], 'pages_read' => $i + 1]);
+            if ($needTax && $tax !== null) {
+                $added['tax_id'] = $this->companies->recordTaxId($company, $tax, 'website', $taxUrl);
+            }
+            Log::channel('analysis')->info('analysis.business_details', ['analysis' => $analysis->uuid, 'vat_added' => $added['vat_number'], 'tax_id_added' => $added['tax_id'] ?? false, 'emails_added' => $added['emails'], 'pages_read' => $i + 1]);
         } catch (Throwable $e) {
             Log::channel('analysis')->warning('analysis.business_details_failed', ['analysis' => $analysis->uuid, 'error' => $e->getMessage()]);
         }

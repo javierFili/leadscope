@@ -1,4 +1,11 @@
-# AI Analysis (Anthropic Claude)
+# AI Analysis (DeepSeek / Anthropic Claude)
+
+Since LeadScope 2.0 the provider is chosen in Settings › AI (`deepseek` by default, or `anthropic`) through `LlmGateway`, and every analysis
+runs at a **tier** stored in `ai_analyses.tier`: `basic` (cheap model), `standard` (default) or `deep` (only on explicit request); see
+`config/llm.php` and `INTEGRATIONS.md` › *LLM providers and tiers*. Before each call `BudgetGuard` checks the monthly budget with a worst-case
+estimate; when exhausted the analysis fails with a clear message and **no API call is made**. Token cost is recorded per SKU and summed in
+`ai_analyses.estimated_cost_usd`. The sections below describe the Claude client; DeepSeek uses JSON mode with the schema in the system prompt
+and the same local validation.
 
 ## Principles
 Claude never controls application logic, never computes scores and never invents data. The application sends **verified evidence** and receives
@@ -22,10 +29,13 @@ hence `ANTHROPIC_MAX_TOKENS=16000` and `ANTHROPIC_EFFORT=medium` by default.
 | `website_findings` | findings with title, category, severity, description, evidence, recommendation, confidence, `source_metric` | items whose `source_metric` is not an allowed evidence id are **discarded** (stored in `discarded_items`), valid ones are saved to `website_findings` (source `ai`) |
 | `business_opportunities` | opportunities (type, rationale, `supporting_evidence[]`, benefit, priority, confidence) + `not_recommended` | opportunities without valid evidence are discarded |
 | `executive_summary` | summary, main problems, strengths, opportunities, recommendations, confidence, unavailable information | problems/strengths/opportunities need `evidence_ref` |
-| `email_generation` | subject, greeting, introduction, main message, findings (with `evidence_ref`), value proposition, call to action, closing, signature, warnings | invented email addresses → analysis **fails**; actions: generate, regenerate, improve_tone, shorter, personalize_findings, correct_language, change_approach (consultative / value / direct). **Two passes** for generate / regenerate / change_approach: (1) draft covering website, passive security signals, online presence and the sender's services incl. AI chatbot agents (`ai.agency_services`); (2) an AI *marketing specialist* rewrites it (same schema, same evidence, same validation; first draft kept in `result.first_draft`; if pass 2 fails or invents contact data, the first draft is used with a warning). Toggle: Settings › AI › `email_marketing_review` (default on, ~2× tokens). Tokens/duration stored are the sum of both passes. |
+| `email_generation` | subject, site_overview, gdpr_issues, other_issues, findings (with `evidence_ref`), warnings (the rest of the email is fixed text) | invented email addresses → analysis **fails**; actions: generate, regenerate, improve_tone, shorter, personalize_findings, correct_language, change_approach (consultative / value / direct). **Two passes** for generate / regenerate / change_approach: (1) draft covering website, passive security signals, online presence and only the sender's services (`ai.agency_services`) that answer an observed need; (2) an AI *marketing specialist* rewrites it (same schema, same evidence, same validation; first draft kept in `result.first_draft`; if pass 2 fails or invents contact data, the first draft is used with a warning). Toggle: Settings › AI › `email_marketing_review` (default on, ~2× tokens). Tokens/duration stored are the sum of both passes. |
 | `commercial_report` | narrative sections for the Business Opportunity Report | key findings need `evidence_ref` |
 
-Output language: Italian by default (`Settings › AI › output language`, per-email language for drafts).
+Prompt `email_generation` **4.0.0** (2026-12-01): Spanish by default, fixed texts without unmeasured claims, services chosen only for an observed need,
+no AI chatbot by default, source notice as a fixed block (see `EMAIL_WORKFLOW.md`).
+
+Output language: Spanish by default (`Settings › AI › output language`, per-email language for drafts).
 
 ## Evidence and prompt injection
 `EvidencePackageBuilder` assembles company facts, Lighthouse scores, lab and field metrics, key audit results, failing audits, homepage signals
@@ -40,6 +50,6 @@ input hash, tokens, stop reason, fallback flag, duration, attempts and errors; t
 `php artisan ai:sync-prompts` registers current versions (also run by the seeder).
 
 ## Flow
-`WebsiteAnalysisCompleted` → (if `Settings › AI › auto run` and Claude configured) three independent `RunAiAnalysisJob`s
+`WebsiteAnalysisCompleted` → (only if `Settings › AI › auto run` is on — **off by default** since LeadScope 2.0 for cost control — and the provider is configured) three independent `RunAiAnalysisJob`s
 (findings, opportunities, executive summary) on the `ai` queue → `AiAnalysisCompleted` → Scoring recomputes the Opportunity Score.
 Manual triggers: lead profile (*AI Analysis*), composer assistant, `POST /api/v1/companies/{uuid}/ai-analyses`.

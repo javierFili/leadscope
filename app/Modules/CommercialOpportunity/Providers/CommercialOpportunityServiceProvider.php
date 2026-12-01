@@ -4,11 +4,15 @@ namespace App\Modules\CommercialOpportunity\Providers;
 
 use App\Modules\Assessments\Events\AssessmentCompleted;
 use App\Modules\CommercialOpportunity\Application\CommercialEvidenceContributor;
+use App\Modules\CommercialOpportunity\Console\RecalculateLeadScoresCommand;
 use App\Modules\CommercialOpportunity\Console\SyncCatalogCommand;
 use App\Modules\CommercialOpportunity\Domain\Models\CommercialService;
 use App\Modules\CommercialOpportunity\Domain\Models\OpportunityAnalysis;
 use App\Modules\CommercialOpportunity\Domain\Models\SignalDefinition;
+use App\Modules\CommercialOpportunity\Events\OpportunityAnalysisCompleted;
+use App\Modules\CommercialOpportunity\Listeners\RecalculateLeadScore;
 use App\Modules\CommercialOpportunity\Listeners\RecalculateOpportunityOnNewResults;
+use App\Modules\CompanyIntelligence\Events\CompanyFactsChanged;
 use App\Modules\Core\Providers\ModuleServiceProvider;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
@@ -32,8 +36,10 @@ class CommercialOpportunityServiceProvider extends ModuleServiceProvider
         Route::bind('service', fn (string $v) => CommercialService::where('code', $v)->firstOrFail());
         Route::bind('signal', fn (string $v) => SignalDefinition::where('code', $v)->firstOrFail());
         Event::listen(AssessmentCompleted::class, RecalculateOpportunityOnNewResults::class);
+        Event::listen(CompanyFactsChanged::class, RecalculateLeadScore::class);
+        Event::listen(OpportunityAnalysisCompleted::class, RecalculateLeadScore::class);
         if ($this->app->runningInConsole()) {
-            $this->commands([SyncCatalogCommand::class]);
+            $this->commands([SyncCatalogCommand::class, RecalculateLeadScoresCommand::class]);
         }
     }
 }

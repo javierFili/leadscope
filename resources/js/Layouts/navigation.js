@@ -1,6 +1,6 @@
 import {
     LayoutDashboard, Activity, Building2, Sparkles, Clock, CircleCheck, Star, Radar, ScanSearch, FileChartColumn,
-    Scale, FilePenLine, Hourglass, BadgeCheck, History, Plug, Settings, Users, ShieldCheck, Bug, Mails, Target, BookOpen, MailCheck,
+    Scale, FilePenLine, Hourglass, BadgeCheck, History, Plug, Settings, Users, ShieldCheck, Bug, Mails, Target, BookOpen, MailCheck, SquareKanban, Factory,
 } from 'lucide-vue-next';
 
 // Sidebar definition. `permission` only hides entries; the backend enforces access.
@@ -18,11 +18,15 @@ export const NAVIGATION = [
         { label: 'Email Sent', icon: MailCheck, href: '/leads/emailed', permission: 'leads.view', badge: 'emailed' },
         { label: 'Favorites', icon: Star, href: '/leads/favorites', permission: 'leads.view', badge: 'favorites' },
     ] },
+    { title: 'Sales', items: [
+        { label: 'Pipeline', icon: SquareKanban, href: '/crm', permission: 'crm.view' },
+    ] },
     { title: 'Analysis', items: [
         { label: 'Website Analysis', icon: ScanSearch, href: '/website-analyses', permission: 'analysis.view' },
         { label: 'Commercial Opportunities', icon: Target, href: '/opportunities', exact: true, permission: 'analysis.view' },
         { label: 'Services & Signals', icon: BookOpen, href: '/opportunities/catalog', permission: 'analysis.view' },
         { label: 'Reports', icon: FileChartColumn, href: '/reports', permission: 'reports.view' },
+        { label: 'Sectors', icon: Factory, href: '/sectors', permission: 'discovery.view' },
         { label: 'Provider Benchmark', icon: Scale, href: '/benchmark', permission: 'discovery.view' },
     ] },
     { title: 'Outreach', items: [

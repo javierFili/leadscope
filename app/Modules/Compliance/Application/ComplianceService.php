@@ -61,15 +61,19 @@ class ComplianceService
         return $review;
     }
 
-    public function suppress(?string $email, ?string $domain, string $reason, string $source = 'manual'): SuppressionEntry
+    /** Email, domain, phone or public profile; $channel null = every channel. */
+    public function suppress(?string $email, ?string $domain, string $reason, string $source = 'manual', ?string $phone = null, ?string $profileUrl = null, ?string $channel = null, ?string $country = null): SuppressionEntry
     {
         $email = $email ? $this->email($email) : null;
         $domain = $domain ? strtolower(trim($domain)) : null;
-        if (! $email && ! $domain) {
-            throw new BusinessRuleException('Provide an email or a domain to suppress.');
+        $phone = $phone ? SuppressionKeys::phone($phone, $country) : null;
+        $profileHash = $profileUrl ? SuppressionKeys::profile($profileUrl) : null;
+        if (! $email && ! $domain && ! $phone && ! $profileHash) {
+            throw new BusinessRuleException('Provide an email, a domain, a phone or a profile to suppress.');
         }
-        $entry = SuppressionEntry::create(['email' => $email, 'domain' => $domain, 'reason' => $reason, 'source' => $source, 'created_by' => Auth::id()]);
-        $this->audit->record('compliance.suppressed', 'suppression_entry', $entry->id, [], $entry->only(['email', 'domain', 'reason', 'source']));
+        $entry = SuppressionEntry::create(['email' => $email, 'domain' => $domain, 'phone_normalized' => $phone, 'profile_url_hash' => $profileHash, 'channel' => $channel,
+            'reason' => $reason, 'source' => $source, 'created_by' => Auth::id()]);
+        $this->audit->record('compliance.suppressed', 'suppression_entry', $entry->id, [], $entry->only(['email', 'domain', 'phone_normalized', 'channel', 'reason', 'source']));
 
         return $entry;
     }

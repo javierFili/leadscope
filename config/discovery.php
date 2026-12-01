@@ -14,9 +14,17 @@ return [
     'max_results_limit' => 60,
     'default_max_results' => 40,
     'max_radius_meters' => 50000,
-    'languages' => ['it' => 'Italiano', 'en' => 'English', 'es' => 'Español'],
-    // Countries with seeded cities (DiscoveryCitySeeder): IT, ES, BO. Others use a free-text city.
-    'countries' => ['IT' => 'Italy', 'ES' => 'Spain', 'BO' => 'Bolivia', 'FR' => 'France', 'DE' => 'Germany', 'PT' => 'Portugal'],
+    'languages' => ['es' => 'Español', 'pt' => 'Português', 'en' => 'English', 'it' => 'Italiano'],
+    // Countries with seeded cities (DiscoveryCitySeeder, GeoNames cities500): Latin America, IT and ES.
+    // FR, DE and PT use a free-text city.
+    'countries' => [
+        'BO' => 'Bolivia', 'AR' => 'Argentina', 'BR' => 'Brazil', 'CL' => 'Chile', 'CO' => 'Colombia', 'EC' => 'Ecuador',
+        'MX' => 'Mexico', 'PY' => 'Paraguay', 'PE' => 'Peru', 'UY' => 'Uruguay', 'VE' => 'Venezuela',
+        'BZ' => 'Belize', 'CR' => 'Costa Rica', 'SV' => 'El Salvador', 'GT' => 'Guatemala', 'HN' => 'Honduras', 'NI' => 'Nicaragua', 'PA' => 'Panama',
+        'ES' => 'Spain', 'IT' => 'Italy', 'FR' => 'France', 'DE' => 'Germany', 'PT' => 'Portugal',
+    ],
+    // Language of the results (Places languageCode) derived from the country when none is chosen; default "es".
+    'country_languages' => ['BR' => 'pt', 'PT' => 'pt', 'IT' => 'it', 'BZ' => 'en', 'FR' => 'en', 'DE' => 'en'],
     // Default search radius (m) when a city is chosen, by population.
     'default_radius_meters' => ['large' => 8000, 'medium' => 5000, 'small' => 3000],
     // Keys are Google Places (New) "Table A" types (sent as includedType). Any other business can be

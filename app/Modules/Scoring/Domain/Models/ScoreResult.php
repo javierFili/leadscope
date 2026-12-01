@@ -9,7 +9,7 @@ class ScoreResult extends Model
 {
     protected $guarded = ['id'];
 
-    protected $casts = ['reasons' => 'array', 'coverage' => 'float', 'calculated_at' => 'datetime'];
+    protected $casts = ['reasons' => 'array', 'coverage' => 'float', 'calculated_at' => 'datetime', 'missing' => 'array', 'confidence' => 'float', 'is_latest' => 'boolean'];
 
     public function factors(): HasMany
     {

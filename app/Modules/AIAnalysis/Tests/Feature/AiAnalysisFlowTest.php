@@ -12,6 +12,7 @@ use App\Modules\Core\Domain\Enums\Role;
 use App\Modules\Integrations\Domain\Exceptions\IntegrationException;
 use App\Modules\Leads\Domain\Models\Company;
 use App\Modules\Scoring\Domain\Models\ScoreResult;
+use App\Modules\Settings\Application\SettingsRepository;
 use App\Modules\WebsiteAnalysis\Domain\Models\WebsiteAnalysis;
 use App\Modules\WebsiteAnalysis\Tests\PageSpeedFixtures;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -57,6 +58,8 @@ class AiAnalysisFlowTest extends TestCase
     /** Runs a real website analysis (fakes), which also triggers the AI pipeline. */
     private function analyzedCompany(): Company
     {
+        // Automatic AI after each website analysis is off by default since LeadScope 2.0 (cost control): enable it here.
+        app(SettingsRepository::class)->updateGroup('ai', ['auto_run_after_website_analysis' => true]);
         $company = Company::factory()->create(['website' => 'https://www.trattoria.example', 'website_domain' => 'trattoria.example', 'business_category' => 'restaurant', 'email' => 'info@trattoria.example']);
         Http::fake([
             'www.googleapis.com/pagespeedonline/*' => Http::response(self::psiResponse()),
@@ -66,6 +69,21 @@ class AiAnalysisFlowTest extends TestCase
         $this->postJson("/api/v1/companies/{$company->uuid}/website-analyses")->assertStatus(202);
 
         return $company->fresh();
+    }
+
+    public function test_ai_does_not_run_automatically_by_default(): void
+    {
+        $this->actingAsRole(Role::Analyst);
+        $company = Company::factory()->create(['website' => 'https://www.trattoria.example', 'website_domain' => 'trattoria.example']);
+        Http::fake([
+            'www.googleapis.com/pagespeedonline/*' => Http::response(self::psiResponse()),
+            'www.trattoria.example*' => Http::response(self::homepageHtml(), 200, ['Content-Type' => 'text/html']),
+        ]);
+        $this->postJson("/api/v1/companies/{$company->uuid}/website-analyses")->assertStatus(202);
+
+        $this->assertTrue(WebsiteAnalysis::where('company_id', $company->id)->exists());
+        $this->assertSame(0, AiAnalysis::count());
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'anthropic') || str_contains($r->url(), 'deepseek'));
     }
 
     public function test_website_analysis_triggers_ai_pipeline_and_scoring(): void

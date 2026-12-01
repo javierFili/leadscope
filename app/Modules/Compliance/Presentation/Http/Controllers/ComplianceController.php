@@ -31,15 +31,21 @@ class ComplianceController extends Controller
             'purposes' => array_map(fn ($l) => __($l), config('compliance.purposes')),
             'legalBases' => array_map(fn ($l) => __($l), config('compliance.legal_bases')),
             'requireReviewWithConsent' => (bool) config('compliance.require_legal_review_with_consent'),
+            'countries' => config('discovery.countries'),
         ]);
     }
 
     public function check(Request $request, CommunicationEligibilityInterface $eligibility): JsonResponse
     {
         Gate::authorize('compliance.view');
-        $v = $request->validate(['email' => ['required', 'email'], 'company_id' => ['nullable', 'integer'], 'source' => ['nullable', 'string', 'max:255']]);
+        $v = $request->validate([
+            'email' => ['nullable', 'email', 'required_without_all:phone,profile_url'], 'phone' => ['nullable', 'string', 'max:40'], 'profile_url' => ['nullable', 'url', 'max:500'],
+            'company_id' => ['nullable', 'integer'], 'source' => ['nullable', 'string', 'max:255'], 'country' => ['nullable', 'string', 'size:2'],
+            'channel' => ['nullable', 'in:email,phone,whatsapp,linkedin_manual,sms'],
+        ]);
 
-        return ApiResponse::success(EligibilityResult::translate($eligibility->evaluate(new CommunicationContext($v['email'], $v['company_id'] ?? null, contactSource: $v['source'] ?? 'manual check'))->toArray()));
+        return ApiResponse::success(EligibilityResult::translate($eligibility->evaluate(new CommunicationContext($v['email'] ?? null, $v['company_id'] ?? null, contactSource: $v['source'] ?? 'manual check',
+            channel: $v['channel'] ?? 'email', countryCode: $v['country'] ?? null, phone: $v['phone'] ?? null, profileUrl: $v['profile_url'] ?? null))->toArray()));
     }
 
     public function records(Request $request, string $kind): JsonResponse
@@ -98,11 +104,13 @@ class ComplianceController extends Controller
     {
         Gate::authorize('compliance.manage');
         $v = $request->validate([
-            'email' => ['nullable', 'email', 'required_without:domain'], 'domain' => ['nullable', 'string', 'max:255', 'regex:/^[a-z0-9.-]+\.[a-z]{2,}$/i'],
+            'email' => ['nullable', 'email', 'required_without_all:domain,phone,profile_url'], 'domain' => ['nullable', 'string', 'max:255', 'regex:/^[a-z0-9.-]+\.[a-z]{2,}$/i'],
+            'phone' => ['nullable', 'string', 'max:40', 'regex:/^[0-9 +().\/-]{6,40}$/'], 'profile_url' => ['nullable', 'url', 'max:500'],
+            'country' => ['nullable', 'string', 'size:2'], 'channel' => ['nullable', 'in:email,phone,whatsapp,linkedin_manual,sms'],
             'reason' => ['required', 'string', 'max:500'],
         ]);
 
-        return ApiResponse::success($this->service->suppress($v['email'] ?? null, $v['domain'] ?? null, $v['reason']), 'Added to suppression list.', 201);
+        return ApiResponse::success($this->service->suppress($v['email'] ?? null, $v['domain'] ?? null, $v['reason'], 'manual', $v['phone'] ?? null, $v['profile_url'] ?? null, $v['channel'] ?? null, $v['country'] ?? null), 'Added to suppression list.', 201);
     }
 
     public function liftSuppression(Request $request, SuppressionEntry $entry): JsonResponse

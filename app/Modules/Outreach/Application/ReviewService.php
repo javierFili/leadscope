@@ -7,6 +7,7 @@ use App\Modules\Core\Application\Services\ActivityLogger;
 use App\Modules\Core\Domain\Exceptions\BusinessRuleException;
 use App\Modules\Outreach\Domain\Enums\EmailStatus;
 use App\Modules\Outreach\Domain\Models\EmailDraft;
+use App\Modules\Outreach\Events\EmailApproved;
 use App\Modules\Users\Domain\Models\User;
 use Illuminate\Support\Facades\DB;
 
@@ -60,6 +61,7 @@ class ReviewService
 
             if ($decision === 'approved') {
                 $this->refreshEligibility($draft);
+                EmailApproved::dispatch($draft, $reviewer->id);
             }
 
             return $draft->fresh();

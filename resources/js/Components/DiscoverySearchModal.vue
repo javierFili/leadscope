@@ -13,7 +13,12 @@ const props = defineProps({ open: Boolean });
 const emit = defineEmits(['close', 'started']);
 
 // Approximate centre of each country, used when no city is chosen yet.
-const COUNTRY_VIEW = { IT: [42.5, 12.5, 5], ES: [40.2, -3.7, 5], BO: [-16.6, -64.7, 5], FR: [46.6, 2.4, 5], DE: [51.1, 10.4, 5], PT: [39.6, -8.0, 6] };
+const COUNTRY_VIEW = {
+    IT: [42.5, 12.5, 5], ES: [40.2, -3.7, 5], FR: [46.6, 2.4, 5], DE: [51.1, 10.4, 5], PT: [39.6, -8.0, 6],
+    BO: [-16.6, -64.7, 5], AR: [-38.4, -63.6, 4], BR: [-14.2, -51.9, 4], CL: [-35.7, -71.5, 4], CO: [4.6, -74.3, 5], EC: [-1.8, -78.2, 6],
+    MX: [23.6, -102.5, 5], PY: [-23.4, -58.4, 6], PE: [-9.2, -75.0, 5], UY: [-32.5, -55.8, 6], VE: [6.4, -66.6, 5],
+    BZ: [17.2, -88.5, 7], CR: [9.7, -83.8, 7], SV: [13.8, -88.9, 8], GT: [15.8, -90.2, 7], HN: [15.2, -86.2, 7], NI: [12.9, -85.2, 7], PA: [8.5, -80.8, 7],
+};
 
 const options = ref(null);
 const loadError = ref(null);
@@ -21,15 +26,27 @@ const saving = ref(false);
 const errors = ref({});
 const picker = ref(null);
 const form = reactive({
-    country: 'IT', city: '', area: '', business: 'restaurant', max_results: 40, language: 'it',
+    country: 'BO', city: '', area: '', business: 'restaurant', max_results: 40, language: 'es',
     latitude: null, longitude: null, radius_meters: 5000,
-    filters: { only_with_website: false, exclude_closed: true },
+    filters: { website: 'any', exclude_closed: true },
+    region: '',
 });
+const regions = ref([]);
+async function loadRegions() {
+    regions.value = (await http.get('/discovery/regions', { params: { country: form.country } }).catch(() => null))?.data?.data ?? [];
+}
 
 const hasCities = computed(() => (options.value?.countries_with_cities ?? []).includes(form.country));
 const countryOptions = computed(() => Object.entries(options.value?.countries ?? {}).map(([value, label]) => ({ value, label, sublabel: value })));
 const ALL_TYPES = 'all';
+// B2B sectors of our own taxonomy (LeadScope 2.0) first, then Google business types.
+const sectorOptions = computed(() => (options.value?.sectors ?? []).flatMap((s) => [
+    { value: `sector:${s.code}`, label: s.name, sublabel: t('Sector') },
+    ...s.children.map((c) => ({ value: `sector:${c.code}`, label: `${s.name} › ${c.name}`, sublabel: t('Subsector') })),
+]));
+const isSector = computed(() => String(form.business).startsWith('sector:'));
 const businessOptions = computed(() => [
+    ...sectorOptions.value,
     { value: ALL_TYPES, label: t('All types of business'), sublabel: t(':count types', { count: Object.keys(options.value?.categories ?? {}).length }) },
     ...Object.entries(options.value?.categories ?? {}).map(([value, label]) => ({ value, label })),
 ]);
@@ -44,7 +61,7 @@ function defaultRadius(population) {
 }
 
 async function searchCities(term) {
-    const { data } = await http.get('/discovery/cities', { params: { country: form.country, q: term || undefined } });
+    const { data } = await http.get('/discovery/cities', { params: { country: form.country, q: term || undefined, region: form.region || undefined } });
     return data.data.map((c) => ({ value: c.name, label: c.name, sublabel: c.region ?? '', city: c }));
 }
 
@@ -77,6 +94,7 @@ watch(() => props.open, async (open) => {
         const d = options.value.defaults;
         Object.assign(form, { country: d.country, language: d.language, max_results: d.max_results, business: d.category || 'restaurant' });
         await applyDefaultCity(d.city);
+        loadRegions();
     } catch (e) { loadError.value = errorMessage(e); }
 });
 
@@ -86,6 +104,9 @@ function changeCountry(code) {
     cityLabel.value = '';
     form.latitude = null;
     form.longitude = null;
+    form.language = options.value?.country_languages?.[code] ?? 'es'; // results in the language of the country
+    form.region = '';
+    loadRegions();
     const v = COUNTRY_VIEW[code];
     if (v) picker.value?.setView(v[0], v[1], v[2]);
 }
@@ -114,7 +135,9 @@ function payload() {
     return {
         country: form.country, city: form.city.trim(), area: form.area.trim() || null,
         category: isCategory.value ? form.business : null,
-        query: isCategory.value ? null : String(form.business).trim(),
+        query: isCategory.value || isSector.value ? null : String(form.business).trim(),
+        sector: isSector.value ? String(form.business).slice(7) : null,
+        region: form.region || null,
         max_results: form.max_results, language: form.language,
         latitude: located ? Number(form.latitude) : null,
         longitude: located ? Number(form.longitude) : null,
@@ -167,6 +190,10 @@ defineExpose({ form, clientValidate, errors, payload, selectCity, changeCountry 
         <input v-else id="ds-city" v-model="form.city" class="form-control" :class="{ 'is-invalid': err('city') }" :placeholder="$t('City name')">
         <div v-if="err('city')" class="invalid-feedback d-block">{{ err('city') }}</div>
       </div>
+      <div v-if="regions.length" class="col-md-6">
+        <label class="form-label" for="ds-region">{{ $t('Region / department') }} <span class="text-3">({{ $t('optional') }})</span></label>
+        <select id="ds-region" v-model="form.region" class="form-select"><option value="">{{ $t('All regions') }}</option><option v-for="r in regions" :key="r" :value="r">{{ r }}</option></select>
+      </div>
       <div class="col-md-6">
         <label class="form-label" for="ds-area">{{ $t('Area / Neighborhood') }} <span class="text-3">({{ $t('optional') }})</span></label>
         <input id="ds-area" v-model="form.area" class="form-control" :placeholder="$t('E.g. city centre')">
@@ -203,7 +230,9 @@ defineExpose({ form, clientValidate, errors, payload, selectCity, changeCountry 
         <select id="ds-lang" v-model="form.language" class="form-select"><option v-for="(label, code) in options?.languages" :key="code" :value="code">{{ label }}</option></select>
       </div>
       <div class="col-md-6 d-flex flex-column justify-content-end gap-1">
-        <label class="form-check mb-0"><input v-model="form.filters.only_with_website" class="form-check-input" type="checkbox"> <span class="form-check-label">{{ $t('Only businesses with a website') }}</span></label>
+        <select v-model="form.filters.website" class="form-select form-select-sm" :aria-label="$t('Website')">
+          <option value="any">{{ $t('With or without website') }}</option><option value="with">{{ $t('Only businesses with a website') }}</option><option value="without">{{ $t('Only businesses without a website') }}</option>
+        </select>
         <label class="form-check mb-0"><input v-model="form.filters.exclude_closed" class="form-check-input" type="checkbox"> <span class="form-check-label">{{ $t('Exclude permanently closed') }}</span></label>
       </div>
       <div class="col-12">

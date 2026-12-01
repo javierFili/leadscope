@@ -11,6 +11,7 @@ use App\Modules\Discovery\Domain\Enums\DiscoveryRunStatus;
 use App\Modules\Discovery\Domain\Models\DiscoveryResultItem;
 use App\Modules\Discovery\Domain\Models\DiscoveryRun;
 use App\Modules\Discovery\Jobs\RunDiscoveryJob;
+use App\Modules\Integrations\Application\BudgetGuard;
 use App\Modules\Integrations\Application\UsageRecorder;
 use App\Modules\Leads\Application\Services\CompanyService;
 use App\Modules\Leads\Domain\DTOs\CompanyData;
@@ -29,6 +30,7 @@ class DiscoveryService
         private readonly ActivityLogger $activity,
         private readonly CompanyService $companies,
         private readonly CorrelationContext $correlation,
+        private readonly BudgetGuard $budget,
     ) {}
 
     public function start(DiscoveryCriteria $criteria, ?string $providerName = null): DiscoveryRun
@@ -40,6 +42,8 @@ class DiscoveryService
             throw new BusinessRuleException('The discovery provider [:provider] is not configured. Set its API key in .env (see Integrations).', 'provider_not_configured', [], ['provider' => $providerName]);
         }
         $this->usage->assertWithinMonthlyLimit($providerName, (int) settings('discovery.monthly_request_limit', 0), $provider->estimatedRequests($criteria->maxResults, $criteria));
+        // Fail fast when the provider or global monthly budget is already used up (each request is checked again by the client).
+        $this->budget->assertCanSpend($providerName);
 
         return DB::transaction(function () use ($criteria, $providerName) {
             $run = DiscoveryRun::create([

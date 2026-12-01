@@ -5,13 +5,31 @@ namespace App\Modules\CommercialOpportunity\Application;
 use App\Modules\Assessments\Application\Services\AssessmentTypeRegistry;
 use App\Modules\Assessments\Domain\Contracts\AssessmentReader;
 use App\Modules\CommercialOpportunity\Domain\DTOs\OpportunityFacts;
+use App\Modules\CompanyIntelligence\Domain\Contracts\CompanyFactReader;
 use App\Modules\Leads\Domain\Enums\ContactType;
 use App\Modules\Leads\Domain\Models\Company;
 
 /** Builds the facts from the company file and the latest assessments (read contract only). */
 class OpportunityFactsBuilder
 {
-    public function __construct(private readonly AssessmentReader $reader, private readonly AssessmentTypeRegistry $types) {}
+    public function __construct(private readonly AssessmentReader $reader, private readonly AssessmentTypeRegistry $types, private readonly CompanyFactReader $facts) {}
+
+    /**
+     * Current company facts usable by signal rules (AI inferences excluded): the most reliable value per key.
+     *
+     * @return array<string, mixed>
+     */
+    private function intelligence(Company $company): array
+    {
+        $best = [];
+        foreach ($this->facts->current($company->id, ['uses_ecommerce', 'online_booking', 'has_customer_portal']) as $f) {
+            if (! $f->isAi() && $f->factType !== 'unknown' && (! isset($best[$f->key]) || $f->confidence > $best[$f->key]->confidence)) {
+                $best[$f->key] = $f;
+            }
+        }
+
+        return array_map(fn ($f) => isset($f->value['value']) ? (bool) $f->value['value'] : null, $best);
+    }
 
     public function build(Company $company): OpportunityFacts
     {
@@ -37,6 +55,9 @@ class OpportunityFactsBuilder
             'business_status' => $company->business_status,
             'rating' => $company->rating,
             'ratings_count' => $company->ratings_count,
-        ], $assessments);
+            'sector' => $company->sector_code,
+            'size_band' => $company->size_band,
+            'locations_count' => $company->locations_count,
+        ] + $this->intelligence($company) + ['uses_ecommerce' => null, 'online_booking' => null, 'has_customer_portal' => null], $assessments);
     }
 }

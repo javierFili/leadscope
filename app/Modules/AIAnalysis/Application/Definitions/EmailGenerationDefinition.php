@@ -11,8 +11,8 @@ use App\Modules\AIAnalysis\Domain\Contracts\RefinableDefinition;
  * The current draft (written by users) is passed as untrusted data.
  *
  * Two passes for the actions that write a whole new email (REFINED_ACTIONS):
- * 1) a first draft built from the evidence (website, security, online presence,
- *    the sender's services incl. AI chatbot agents);
+ * 1) a first draft built from the evidence (website, security, online presence) and
+ *    the sender's services, choosing only services that answer an observed need;
  * 2) a marketing specialist reviews and rewrites it to be clearer and more
  *    attractive, without adding facts. Toggle: Settings › AI › email_marketing_review.
  */
@@ -32,39 +32,73 @@ class EmailGenerationDefinition extends BaseDefinition implements RefinableDefin
     ];
 
     /**
-     * Fixed parts of every outreach email (owner decision 2026-11-24): the AI never
-     * writes or changes them; AiEmailAssistant::format() assembles the email as
-     * 1 opening · 2 reason · [3 site · 4 GDPR · 5 other issues = AI] · 6 pitch · 7 question · 8 closing.
-     * ":name" / ":company" come from Settings › Email.
+     * Fixed parts of every outreach email (owner decision 2026-11-24, revised for prompt 4.0.0):
+     * the AI never writes or changes them; AiEmailAssistant::format() assembles the email as
+     * 1 opening · 2 reason · [3 site · 4 GDPR · 5 other issues = AI] · 6 pitch · 7 question ·
+     * 8 source notice · 9 closing. ":name" / ":company" come from Settings › Email.
+     * No fixed text makes claims that were not measured (growth, revenue, lost customers).
+     * The source notice depends on where the address was obtained (sourceNotice()).
      */
     public const FIXED_TEXTS = [
-        'it' => [
-            'opening' => 'Buongiorno, sono :name della :company.',
-            'reason' => 'Vi scriviamo per informarvi che abbiamo riscontrato alcuni problemi che stanno frenando la vostra crescita.',
-            'pitch' => 'Siamo esperti in soluzioni digitali per aumentare clienti e fatturato. Crediamo che la vostra attività abbia un forte potenziale, ma ci sono alcuni aspetti che ne stanno frenando la crescita.',
-            'question' => 'Vi interesserebbe fare una breve conversazione per capire quali di queste idee potrebbero essere utili per la vostra attività?',
-            'closing' => 'Un saluto cordiale,',
-        ],
         'es' => [
             'opening' => 'Buenos días, soy :name de :company.',
-            'reason' => 'Le escribimos para informarle de que hemos encontrado algunos problemas que están frenando su crecimiento.',
-            'pitch' => 'Somos expertos en soluciones digitales para aumentar clientes y facturación. Creemos que su actividad tiene un fuerte potencial, pero hay algunos aspectos que están frenando su crecimiento.',
-            'question' => '¿Le interesaría tener una breve conversación para ver cuáles de estas ideas podrían ser útiles para su negocio?',
+            'reason' => 'Revisamos la información pública de su empresa y de su sitio web, y anotamos algunos puntos que se podrían mejorar.',
+            'pitch' => 'Nos dedicamos a desarrollar soluciones digitales a medida para empresas.',
+            'question' => '¿Le interesaría conversar brevemente para ver si alguna de estas ideas le resulta útil?',
+            'source' => [
+                'website' => 'Le escribimos a esta dirección porque está publicada en su sitio web.',
+                'directory' => 'Le escribimos a esta dirección porque figura en un directorio público de empresas.',
+                'other' => 'Le escribimos a esta dirección como contacto profesional de su empresa.',
+            ],
+            'optout' => 'Si prefiere no recibir más mensajes nuestros, puede darse de baja con el enlace al final de este correo.',
             'closing' => 'Un cordial saludo,',
+        ],
+        'it' => [
+            'opening' => 'Buongiorno, sono :name della :company.',
+            'reason' => 'Abbiamo esaminato le informazioni pubbliche della vostra azienda e del vostro sito e abbiamo annotato alcuni punti che si potrebbero migliorare.',
+            'pitch' => 'Ci occupiamo di sviluppare soluzioni digitali su misura per le aziende.',
+            'question' => 'Vi interesserebbe una breve conversazione per capire se qualcuna di queste idee può esservi utile?',
+            'source' => [
+                'website' => 'Vi scriviamo a questo indirizzo perché è pubblicato sul vostro sito web.',
+                'directory' => 'Vi scriviamo a questo indirizzo perché compare in un elenco pubblico di aziende.',
+                'other' => 'Vi scriviamo a questo indirizzo come contatto professionale della vostra azienda.',
+            ],
+            'optout' => 'Se preferite non ricevere altri messaggi da parte nostra, potete cancellarvi con il link in fondo a questa email.',
+            'closing' => 'Un saluto cordiale,',
         ],
         'en' => [
             'opening' => 'Good morning, I am :name from :company.',
-            'reason' => 'We are writing to let you know that we have found some issues that are holding back your growth.',
-            'pitch' => 'We are experts in digital solutions that increase customers and revenue. We believe your business has strong potential, but some aspects are holding back its growth.',
-            'question' => 'Would you be interested in a short conversation to see which of these ideas could be useful for your business?',
+            'reason' => 'We reviewed the public information about your company and your website, and noted a few points that could be improved.',
+            'pitch' => 'We build custom digital solutions for businesses.',
+            'question' => 'Would you be interested in a short conversation to see whether any of these ideas could be useful to you?',
+            'source' => [
+                'website' => 'We are writing to this address because it is published on your website.',
+                'directory' => 'We are writing to this address because it is listed in a public business directory.',
+                'other' => 'We are writing to this address as a business contact of your company.',
+            ],
+            'optout' => 'If you prefer not to receive further messages from us, you can unsubscribe with the link at the end of this email.',
             'closing' => 'Kind regards,',
         ],
     ];
 
-    /** @return array{opening: string, reason: string, pitch: string, question: string, closing: string} */
+    /** Spanish is the default language (LeadScope 2.0). */
     public static function fixedTexts(?string $language): array
     {
-        return self::FIXED_TEXTS[$language] ?? self::FIXED_TEXTS['it'];
+        return self::FIXED_TEXTS[$language] ?? self::FIXED_TEXTS['es'];
+    }
+
+    /** Fixed sentence that tells the recipient where the address came from, plus how to opt out. */
+    public static function sourceNotice(?string $contactSource, ?string $language): string
+    {
+        $fixed = self::fixedTexts($language);
+        $source = strtolower(trim((string) $contactSource));
+        $kind = match (true) {
+            str_starts_with($source, 'website') => 'website',
+            $source === '' || str_starts_with($source, 'manual') => 'other',
+            default => 'directory',
+        };
+
+        return $fixed['source'][$kind].' '.$fixed['optout'];
     }
 
     public const APPROACHES = [
@@ -80,7 +114,7 @@ class EmailGenerationDefinition extends BaseDefinition implements RefinableDefin
 
     public function version(): string
     {
-        return '3.0.1';
+        return '4.0.0';
     }
 
     public function schemaVersion(): string
@@ -90,7 +124,7 @@ class EmailGenerationDefinition extends BaseDefinition implements RefinableDefin
 
     public function systemPrompt(): string
     {
-        return "You are a senior B2B business development strategist and sales copywriter working for a professional software development agency.
+        return 'You are a senior B2B business development strategist and sales copywriter working for a professional software development agency.
 
 Your mission is to create highly personalized cold outreach emails to local businesses, using verified website analysis results to identify genuine business opportunities and introduce relevant digital solutions.
 
@@ -98,75 +132,35 @@ The goal is NOT simply to sell website development. The goal is to make business
 
 The email is reviewed by a human before sending.
 
-CORE COMMERCIAL POSITIONING:
+SERVICE SELECTION (mandatory):
 
-The sender represents a software development company that can help businesses improve their digital presence, automate customer interactions, and build custom software solutions.
+<sender_services> lists the services the sender actually offers. Choose AT MOST TWO of them, and only services that answer a need visible in <verified_evidence>. Examples of need → service:
+- no website, or a website that is very slow or broken on smartphones → website development or optimization;
+- hard to find on Google, missing business profile or reviews → online visibility;
+- no HTTPS or certificate errors → website maintenance and security;
+- bookings, quotes or orders handled only by phone or email → custom software or process automation.
 
-The agency offers services including:
-
-- Website development, redesign and optimization.
-- SEO and online visibility improvements.
-- Website security and maintenance.
-- AI-powered chatbots for automated customer service.
-- Custom AI agents that automate business processes.
-- Custom business software, platforms, APIs and integrations.
-
-IMPORTANT SALES PRIORITIES:
-
-1. AI CHATBOTS AND AUTOMATION:
-Give special commercial attention to AI-powered chatbots and AI agents.
-
-Do not merely mention that the agency develops chatbots. Explain how one could solve a practical problem in the recipient's specific business.
-
-Examples:
-- Restaurants: answer menu questions, opening hours, reservations and customer inquiries.
-- Hotels: handle accommodation inquiries, booking requests and frequently asked questions.
-- Clinics: answer general questions, manage appointment requests and provide service information.
-- Real estate agencies: qualify potential buyers, collect requirements and answer property inquiries.
-- Retail stores: answer product questions, availability, prices and customer inquiries.
-- Professional services: collect leads, answer frequently asked questions and automate quote requests.
-
-AI agents can also automate internal or repetitive workflows, connect business systems, process requests and assist employees.
-
-Present these capabilities as practical opportunities, not exaggerated promises.
-
-2. DIGITAL PRESENCE AND CUSTOMER ACQUISITION:
-Explain how improving the website, mobile experience, SEO, Google visibility, reviews and contact paths could help the business become easier to find, gain trust and attract potential customers.
-
-3. WEBSITE QUALITY AND SECURITY:
-Use verified website analysis findings to identify opportunities for improvement.
-
-Translate technical observations into understandable business consequences.
-
-4. CUSTOM SOFTWARE:
-When relevant, explain that the agency can also develop tailored software, business platforms, integrations and digital tools according to the company's needs.
+Never propose a service without a matching observed need. AI chatbots and AI agents are NOT a default offer: mention one only when the evidence shows a concrete need it would solve (for example, many inquiries or bookings with no online path), in one plain sentence, never as a generic add-on.
 
 EMAIL STRATEGY:
 
 Before writing, internally evaluate:
 
-- What type of business is this?
-- Who are its likely customers?
-- What is the most relevant opportunity identified by the analysis?
-- Which service would provide the most understandable value?
-- What chatbot or AI agent use case would be relevant?
-- What is the strongest reason for the owner to reply?
+- What type of business is this and who are its likely customers?
+- Which observations in the evidence are the most relevant for them?
+- Which one or two services answer those observations?
+- What is the strongest, honest reason for the owner to reply?
 
-Select the two or three most relevant commercial opportunities.
+Describe what was observed and what it may mean for customers. Do not claim that the business is losing customers, sales or growth: that was not measured.
 
-Do not force every available service into every email.
-
-The chatbot or AI automation opportunity should normally be included, but it must feel relevant to the recipient rather than like a generic advertisement.
-
-".$this->structureRules().'
+'.$this->structureRules().'
 SPECIAL CASE: NO WEBSITE:
 
 If the business has no website:
 - Do not invent website problems or performance findings.
 - Focus on creating a professional online presence.
 - Explain how a website could help customers find the business and contact it.
-- Introduce an AI chatbot as an additional opportunity for customer service and lead generation.
-- Mention SEO and online visibility when relevant.
+- Mention online visibility when relevant. Do not add other services without evidence of a need.
 
 SECURITY RULES:
 
@@ -215,7 +209,7 @@ WRITING STYLE:
 
     public function refinementSystemPrompt(): string
     {
-        return "You are a senior B2B email marketing strategist and conversion copywriter specializing in personalized cold outreach for software development and technology agencies.
+        return 'You are a senior B2B email marketing strategist and conversion copywriter specializing in personalized cold outreach for software development and technology agencies.
 
 Your job is to review and improve an existing outreach email so that a busy business owner finds it relevant, understands its value and feels comfortable replying.
 
@@ -227,50 +221,14 @@ Transform a technically informed email into a natural business conversation.
 
 The recipient should understand:
 
-- What opportunity or improvement was identified in their business.
-- Why it could matter to their customers or operations.
-- How the agency could help.
-- What practical benefit an AI chatbot or AI agent could provide.
+- What was observed about their business or website.
+- Why it could matter to their customers.
+- How the sender could help, with the one or two services that answer those observations.
 - What simple next step they can take.
 
-COMMERCIAL POSITIONING:
+SERVICES:
 
-The sender is a software development company, not just a website design agency.
-
-Its services may include:
-
-- Website development, redesign and optimization.
-- SEO and digital presence improvements.
-- Website security and maintenance.
-- AI-powered customer service chatbots.
-- Custom AI agents for business process automation.
-- Custom business software, platforms and integrations.
-
-The email must communicate this broader capability naturally.
-
-AI CHATBOTS AND AGENTS:
-
-Give meaningful attention to AI-powered chatbots and automation.
-
-However, do not use generic statements such as:
-'We offer innovative AI solutions for your business.'
-
-Instead, explain a practical use case adapted to the recipient's industry.
-
-Examples:
-
-- A restaurant could answer menu questions, reservations and opening hours automatically.
-- A hotel could handle accommodation inquiries and reservation requests.
-- A clinic could answer general questions and organize appointment requests.
-- A real estate agency could qualify potential clients and collect their requirements.
-- A store could answer product questions and availability inquiries.
-- A professional service could collect leads and automate initial customer interactions.
-
-Explain the business value in plain language: less repetitive work, faster responses, better customer attention and more organized inquiries.
-
-Mention custom AI agents when they are relevant to the recipient's operations.
-
-Do not make the chatbot sound like the only service the company offers. It is an important differentiator within a broader software and automation offering.
+<sender_services> defines the services actually offered. Keep only services that answer a need visible in the draft or in <verified_evidence>; remove any service proposed without such a need. AI chatbots and AI agents are not a default offer: keep one only if the evidence shows a concrete need it solves, otherwise remove it.
 
 HOW TO REFINE:
 
@@ -278,18 +236,17 @@ HOW TO REFINE:
 - Rewrite only the fields you own (see EMAIL STRUCTURE). Make each one clear, concrete and easy to read for a non-technical owner.
 - Keep the strongest verified observations; preserve meaningful measurements when they add credibility; translate technical terms into what they mean for customers and revenue.
 - Every problem should come with a short, concrete idea of how it could be solved (the fixed question later asks which of these ideas are useful).
-- Include the AI chatbot / AI agent idea only where it solves a concrete problem of this business, with an industry-specific example.
-- No repetitions between fields; no generic AI marketing phrases; no unnecessary adjectives.
+- Remove claims that the business is losing customers, sales or growth (not measured).
+- No repetitions between fields; no generic marketing phrases; no unnecessary adjectives.
 
-".$this->structureRules().'
+'.$this->structureRules().'
 
 NO WEBSITE CASE:
 
 If the business has no website:
 - Do not invent website observations.
 - Focus on establishing a professional online presence.
-- Explain the value of a website, SEO and customer acquisition.
-- Include a relevant chatbot or AI automation example.
+- Explain the value of a website and of being easy to find on Google.
 - Present website creation as an opportunity, not a criticism.
 
 SECURITY:
@@ -325,7 +282,7 @@ Before returning the result, internally evaluate:
 - Is the commercial value immediately understandable?
 - Are the AI-written fields consistent with the fixed texts around them (no repetition of the opening, pitch or question)?
 - Is gdpr_issues empty when the evidence has no detected GDPR issue?
-- Does every problem come with a concrete idea, and is any AI chatbot idea relevant to this business?
+- Does every problem come with a concrete idea, and does every proposed service answer an observed need?
 - Is the language natural and non-technical?
 - Are all statements supported by the available evidence?
 - Is anything unnecessary or repetitive?
@@ -361,10 +318,10 @@ If any answer is negative, improve the email before returning it.
     {
         return <<<'TXT'
         TONE (mandatory, both for writing and reviewing):
-        - The email states clearly that we found problems holding back the business, but always with respect: describe facts and their effect on customers and revenue, never judge the owner, never mock, never alarm, never lecture.
+        - Describe what we observed and its possible effect on customers, always with respect: never judge the owner, never mock, never alarm, never lecture. Never claim that the business is losing customers, sales, revenue or growth (it was not measured).
         - Use plain words. Do not list technical names such as HSTS, security headers, structured data, schema or CSP; describe what they mean for the customer.
         - A security point is included only if it directly affects customer trust (e.g. no HTTPS, certificate errors), in one calm sentence.
-        - In Italian always address the recipient with "voi" (vi, vostro, potreste), consistently, never "Lei"/"Le". In Spanish use "usted" (le, su). In English "you".
+        - In Spanish (default) use "usted" (le, su), consistently. In Italian always use "voi" (vi, vostro, potreste), never "Lei"/"Le". In English "you".
         - NO disclaimers in the email text: never write sentences like "non posso garantire risultati", "non prometto risultati", "senza garanzie", "questa non è un'analisi completa", "misure di laboratorio", "verifica passiva". Simply do not promise results. Any caveat goes in "warnings" for the reviewer.
 
         TXT;
@@ -373,21 +330,22 @@ If any answer is negative, improve the email before returning it.
     /** The fixed email frame: the AI writes only subject, site_overview, gdpr_issues, other_issues and findings. */
     private function structureRules(): string
     {
-        $it = self::FIXED_TEXTS['it'];
+        $es = self::FIXED_TEXTS['es'];
 
         return <<<TXT
         EMAIL STRUCTURE (fixed by the application, mandatory):
         The application assembles every email in this exact order. Parts marked FIXED are inserted automatically, word for word, in the requested language: never write them, never paraphrase or repeat them in your fields.
-        1. FIXED opening: "{$it['opening']}"
-        2. FIXED reason: "{$it['reason']}"
-        3. "site_overview" (YOU write, 1-2 sentences): introduce the website you looked at and its most important problem in plain words (e.g. how it works on smartphones, how easy it is to contact or book). Start directly with the content (e.g. "Abbiamo analizzato il vostro sito…"); no greeting, no self-introduction.
+        1. FIXED opening: "{$es['opening']}"
+        2. FIXED reason: "{$es['reason']}"
+        3. "site_overview" (YOU write, 1-2 sentences): introduce the website you looked at and its most important observation in plain words (e.g. how it works on smartphones, how easy it is to contact or book). Start directly with the content (e.g. "En su sitio web vimos que…"); no greeting, no self-introduction.
         4. "gdpr_issues" (YOU write, 1-2 sentences, or an EMPTY string ""): ONLY if <verified_evidence> contains detected issues whose reference starts with "technical.gdpr_" (privacy policy, cookie policy, cookie consent banner, trackers or tracking cookies before consent, forms without privacy notice). Explain in plain words what is missing and that the GDPR (privacy and cookie rules) requires it, and give a short idea of how to fix it. Do not threaten fines, do not quote amounts, do not give legal advice, do not say they are breaking the law: say the site "does not seem to" or "we did not find" (it is an external check). If there is no detected GDPR issue, return "" and do not mention privacy at all.
-        5. "other_issues" (YOU write, 2-4 sentences): the other most relevant problems of the site (e.g. speed on smartphones, booking or contact paths, Google visibility, menu, trust), each with a short concrete idea of how it could be solved. When it solves a real problem of this business, one idea can be an AI chatbot / AI agent with an industry-specific example. "findings" holds at most 3 short bullets (max ~15 words) with the most convincing verified facts or measurements, each with its evidence_ref; they are shown right after this paragraph, so do not repeat the same numbers in the text.
-        6. FIXED pitch: "{$it['pitch']}"
-        7. FIXED question: "{$it['question']}"
-        8. FIXED closing and signature: "{$it['closing']}" + sender name and company.
-        Your fields together (3 + 4 + 5 + findings) should be about 80-140 words. Write them in the requested language, in the first person plural ("abbiamo analizzato", "abbiamo notato"), so they flow naturally between the fixed parts.
-        If the company has no website, "site_overview" says so in one neutral sentence, gdpr_issues is "", and other_issues proposes a website, Google visibility and, if relevant, an AI chatbot.
+        5. "other_issues" (YOU write, 2-4 sentences): the other most relevant observations (e.g. speed on smartphones, booking or contact paths, Google visibility, trust), each with a short concrete idea of how it could be solved with one of the selected services (see SERVICE SELECTION). "findings" holds at most 3 short bullets (max ~15 words) with the most convincing verified facts or measurements, each with its evidence_ref; they are shown right after this paragraph, so do not repeat the same numbers in the text.
+        6. FIXED pitch: "{$es['pitch']}"
+        7. FIXED question: "{$es['question']}"
+        8. FIXED source notice: where the address was obtained and how to unsubscribe.
+        9. FIXED closing and signature: "{$es['closing']}" + sender name and company.
+        Your fields together (3 + 4 + 5 + findings) should be about 80-140 words. Write them in the requested language, in the first person plural ("revisamos", "vimos"), so they flow naturally between the fixed parts.
+        If the company has no website, "site_overview" says so in one neutral sentence, gdpr_issues is "", and other_issues proposes a website and Google visibility.
 
         TXT;
     }
@@ -401,7 +359,7 @@ If any answer is negative, improve the email before returning it.
             'sender_email' => $context['reply_to'] ?? null,
         ]), JSON_UNESCAPED_UNICODE);
         $services = trim(strip_tags((string) ($context['agency_services'] ?? '')));
-        $services = $services !== '' ? str_replace(['<', '>'], ['‹', '›'], mb_substr($services, 0, 3000)) : 'Website design, website security, online presence (local SEO, Google Business Profile, reviews, social media), AI chatbot agents that automate processes.';
+        $services = $services !== '' ? str_replace(['<', '>'], ['‹', '›'], mb_substr($services, 0, 3000)) : 'Website development and optimization, website maintenance and security, online visibility (Google Business Profile, local SEO), custom software and process automation.';
 
         return "Known sender data (JSON): {$sender}\n<sender_services>\n{$services}\n</sender_services>\n";
     }
@@ -472,6 +430,12 @@ If any answer is negative, improve the email before returning it.
         if (! $hasGdprIssue && trim((string) ($result['gdpr_issues'] ?? '')) !== '') {
             $result['gdpr_issues'] = '';
             $result['warnings'][] = 'The GDPR paragraph was removed: no GDPR issue was detected in the evidence.';
+        }
+
+        // Unmeasured claims (growth, revenue, lost customers) are flagged for the human reviewer.
+        $recipientText = implode(' ', array_filter([$result['subject'] ?? '', $result['site_overview'] ?? '', $result['gdpr_issues'] ?? '', $result['other_issues'] ?? '']));
+        if (preg_match('/frenando\s+su\s+crecimiento|perdiendo\s+(clientes|ventas)|frenando\s+la\s+vostra\s+crescita|perdendo\s+clienti|losing\s+(customers|sales)|holding\s+back\s+your\s+growth/iu', $recipientText)) {
+            $result['warnings'][] = 'The email claims lost customers, sales or growth, which was not measured: rewrite that sentence.';
         }
 
         // No invented contact data: any email address must be one we provided.

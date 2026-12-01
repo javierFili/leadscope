@@ -71,8 +71,27 @@ class CompanyNormalizer
         return false;
     }
 
-    /** E.164-like normalization; national numbers get the country prefix (IT → +39). */
-    public function normalizePhone(?string $phone, ?string $country = 'IT'): ?string
+    /**
+     * Country calling codes: [code, national trunk prefix "0" dropped in international format,
+     * maximum length of a national number as people write it (used to recognise numbers that
+     * already include the country code without "+")]. Italy keeps its leading 0.
+     */
+    public const CALLING_CODES = [
+        'BO' => ['591', true, 9], 'PE' => ['51', true, 9], 'CL' => ['56', true, 10], 'AR' => ['54', true, 11],
+        'BR' => ['55', true, 12], 'PY' => ['595', true, 10], 'UY' => ['598', true, 9], 'CO' => ['57', false, 10],
+        'EC' => ['593', true, 10], 'VE' => ['58', true, 11], 'MX' => ['52', false, 10], 'GT' => ['502', false, 8],
+        'SV' => ['503', false, 8], 'HN' => ['504', false, 8], 'NI' => ['505', false, 8], 'CR' => ['506', false, 8],
+        'PA' => ['507', false, 8], 'DO' => ['1', false, 10], 'US' => ['1', false, 10],
+        'IT' => ['39', false, 11], 'ES' => ['34', false, 9], 'FR' => ['33', true, 10], 'DE' => ['49', true, 12], 'PT' => ['351', false, 9],
+    ];
+
+    /**
+     * E.164 normalization. National numbers get the calling code of $country (or of the
+     * default country in Settings › General); numbers already in international form
+     * ("+", "00" or the calling code written without "+") are kept. Unknown country:
+     * digits only (no invented prefix).
+     */
+    public function normalizePhone(?string $phone, ?string $country = null): ?string
     {
         $raw = trim((string) $phone);
         if ($raw === '') {
@@ -88,11 +107,17 @@ class CompanyNormalizer
             $hasPlus = true;
         }
         if (! $hasPlus) {
-            $prefix = ['IT' => '39', 'ES' => '34', 'FR' => '33', 'DE' => '49', 'PT' => '351'][strtoupper((string) $country)] ?? null;
-            if ($prefix === null) {
+            $country = strtoupper((string) ($country ?: (function_exists('settings') ? settings('general.default_country', 'BO') : 'BO')));
+            [$code, $dropTrunk, $maxNational] = self::CALLING_CODES[$country] ?? [null, false, 0];
+            if ($code === null) {
                 return strlen($digits) >= 6 ? $digits : null;
             }
-            $digits = $prefix.$digits;
+            if (! (str_starts_with($digits, $code) && strlen($digits) > $maxNational)) {
+                if ($dropTrunk && str_starts_with($digits, '0')) {
+                    $digits = substr($digits, 1);
+                }
+                $digits = $code.$digits;
+            }
         }
 
         return strlen($digits) >= 8 && strlen($digits) <= 15 ? '+'.$digits : null;

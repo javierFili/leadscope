@@ -56,7 +56,7 @@ class PageSpeedClient
             'method' => 'GET',
             'url' => $endpoint,
         ]);
-        $this->usage->record(self::PROVIDER, "run_{$strategy}", 'request', 1, integrationLogId: $sent->log->id);
+        $this->usage->record(self::PROVIDER, "run_{$strategy}", 'request', 1, integrationLogId: $sent->log->id, sku: 'pagespeed_run');
 
         $json = $sent->response->json();
         if (! is_array($json) || ! isset($json['lighthouseResult'])) {

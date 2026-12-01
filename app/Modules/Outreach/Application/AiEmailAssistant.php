@@ -8,6 +8,7 @@ use App\Modules\AIAnalysis\Domain\Enums\AiAnalysisStatus;
 use App\Modules\AIAnalysis\Domain\Enums\AiAnalysisType;
 use App\Modules\AIAnalysis\Domain\Models\AiAnalysis;
 use App\Modules\Core\Domain\Exceptions\BusinessRuleException;
+use App\Modules\Leads\Domain\Enums\ContactType;
 use App\Modules\Outreach\Domain\Models\EmailDraft;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -97,25 +98,30 @@ class AiEmailAssistant
             throw new BusinessRuleException('The AI result is not ready.', 'not_ready');
         }
 
-        return $this->drafts->update($draft, $this->format($ai->result->result, $ai->language), 'ai:'.($ai->context['action'] ?? 'generate'));
+        $contact = $draft->to_email
+            ? $draft->company->contacts()->where('type', ContactType::Email)->where('normalized_value', $draft->to_email)->first()
+            : null;
+
+        return $this->drafts->update($draft, $this->format($ai->result->result, $ai->language, $contact?->source), 'ai:'.($ai->context['action'] ?? 'generate'));
     }
 
     /**
      * Assembles the email: FIXED texts (EmailGenerationDefinition::FIXED_TEXTS, word for word)
      * around the parts written by the AI. Order: 1 opening · 2 reason · 3 site · 4 GDPR (only
-     * if present) · 5 other issues + findings · 6 pitch · 7 question · 8 closing + signature.
+     * if present) · 5 other issues + findings · 6 pitch · 7 question · 8 source notice (where the
+     * address was obtained + opt-out, never written by the AI) · 9 closing + signature.
      *
      * @return array{subject: string, body_html: string}
      */
-    public function format(array $r, ?string $language = null): array
+    public function format(array $r, ?string $language = null, ?string $contactSource = null): array
     {
         $fixed = EmailGenerationDefinition::fixedTexts($language);
         $p = fn (?string $t) => $t !== null && trim($t) !== '' ? '<p>'.nl2br(e(trim($t)), false).'</p>' : '';
         $findings = empty($r['findings']) ? ''
             : '<ul>'.implode('', array_map(fn ($f) => '<li>'.e($f['text']).'</li>', $r['findings'])).'</ul>';
-        $name = settings('email.sender_name') ?: '[Nome]';
-        $company = settings('email.sender_company') ?: '[Azienda]';
-        $signature = implode("\n", array_filter([settings('email.sender_name') ?: '[Nome]', settings('email.sender_company')]));
+        $name = settings('email.sender_name') ?: '[Nombre]';
+        $company = settings('email.sender_company') ?: '[Empresa]';
+        $signature = implode("\n", array_filter([$name, settings('email.sender_company')]));
 
         return [
             'subject' => trim($r['subject']),
@@ -126,6 +132,7 @@ class AiEmailAssistant
                 .$p($r['other_issues'] ?? null).$findings
                 .$p($fixed['pitch'])
                 .$p($fixed['question'])
+                .$p(EmailGenerationDefinition::sourceNotice($contactSource, $language))
                 .$p($fixed['closing']."\n".$signature),
         ];
     }

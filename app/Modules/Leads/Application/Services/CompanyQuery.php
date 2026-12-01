@@ -18,12 +18,60 @@ class CompanyQuery
         'area' => 'area',
         'city' => 'city',
         'website_score' => 'website_score',
-        'opportunity_score' => 'opportunity_score',
+        'opportunity_score' => 'opportunity_score', // legacy, kept for old links (not offered in the UI since phase 2)
+        'lead_score' => 'lead_score',
+        'locations_count' => 'locations_count',
         'commercial_status' => 'commercial_status',
         'last_analyzed_at' => 'last_analyzed_at',
         'last_email_sent_at' => 'last_email_sent_at',
         'created_at' => 'created_at',
     ];
+
+    /**
+     * LeadScope 2.0 filters (phase 2). Sector, size, locations and scores are denormalized columns; technology,
+     * signal and service read other modules' tables as LOGICAL references (raw table names, no model import),
+     * the documented convention for reverse dependencies.
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    private function applyIntelligenceFilters(Builder $query, array $filters): void
+    {
+        if (! empty($filters['sector'])) {
+            $query->where(fn ($q) => $q->where('sector_code', $filters['sector'])->orWhere('sector_code', 'like', $filters['sector'].'.%'));
+        }
+        if (! empty($filters['min_locations'])) {
+            $query->where('locations_count', '>=', (int) $filters['min_locations']);
+        }
+        if (isset($filters['lead_score_min']) && $filters['lead_score_min'] !== '') {
+            $query->where('lead_score', '>=', (int) $filters['lead_score_min']);
+        }
+        if (isset($filters['lead_score_max']) && $filters['lead_score_max'] !== '') {
+            $query->where('lead_score', '<=', (int) $filters['lead_score_max']);
+        }
+        if (! empty($filters['technology'])) {
+            $query->whereExists(fn ($q) => $q->selectRaw('1')->from('company_facts')->whereColumn('company_facts.company_id', 'companies.id')
+                ->where('company_facts.key', 'technology')->where('company_facts.is_current', true)->where('company_facts.subject', $filters['technology']));
+        }
+        if (! empty($filters['signal'])) {
+            $query->whereExists(fn ($q) => $q->selectRaw('1')->from('opportunity_signals')->join('opportunity_analyses', 'opportunity_analyses.id', '=', 'opportunity_signals.opportunity_analysis_id')
+                ->whereColumn('opportunity_signals.company_id', 'companies.id')->where('opportunity_analyses.is_latest', true)->where('opportunity_signals.code', $filters['signal']));
+        }
+        if (! empty($filters['service'])) {
+            $query->whereExists(fn ($q) => $q->selectRaw('1')->from('opportunity_services')->join('opportunity_analyses', 'opportunity_analyses.id', '=', 'opportunity_services.opportunity_analysis_id')
+                ->whereColumn('opportunity_analyses.company_id', 'companies.id')->where('opportunity_analyses.is_latest', true)->where('opportunity_services.code', $filters['service']));
+        }
+        if (! empty($filters['email_type'])) {
+            $query->whereHas('contacts', fn (Builder $q) => match ($filters['email_type']) {
+                'verified' => $q->where('type', 'email')->where('verification_status', 'verified'),
+                'published' => $q->where('type', 'email')->where('origin', 'published_official'),
+                'provider' => $q->where('type', 'email')->where('origin', 'provider_authorized'),
+                default => $q->where('type', 'email'),
+            });
+        }
+        if (! empty($filters['has_people'])) {
+            $query->whereHas('people', fn (Builder $q) => $q->whereNotNull('role_code'));
+        }
+    }
 
     /** @param array<string, mixed> $filters */
     public function build(array $filters, ?User $user): Builder
@@ -46,7 +94,7 @@ class CompanyQuery
             });
         }
 
-        foreach (['country', 'city', 'area', 'business_category', 'commercial_status'] as $field) {
+        foreach (['country', 'city', 'area', 'business_category', 'commercial_status', 'size_band', 'lead_category'] as $field) {
             if (! empty($filters[$field])) {
                 $query->where($field, $filters[$field]);
             }
@@ -79,6 +127,8 @@ class CompanyQuery
         if (! empty($filters['source'])) {
             $query->whereHas('sources', fn (Builder $q) => $q->where('provider', $filters['source']));
         }
+
+        $this->applyIntelligenceFilters($query, $filters);
 
         $sort = self::SORTABLE[$filters['sort'] ?? ''] ?? 'created_at';
         $direction = ($filters['direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
@@ -134,6 +184,14 @@ class CompanyQuery
             'areas' => $distinct('area'),
             'categories' => $distinct('business_category'),
             'sources' => DB::table('company_sources')->distinct()->orderBy('provider')->pluck('provider')->all(),
+            // LeadScope 2.0 (logical references to other modules' tables: names only, no models).
+            'sectors' => DB::table('sectors')->whereIn('code', Company::query()->whereNotNull('sector_code')->distinct()->select('sector_code'))
+                ->orderBy('sort')->get(['code', 'name_es', 'name_en'])->map(fn ($s) => ['code' => $s->code, 'name' => app()->getLocale() === 'es' ? $s->name_es : $s->name_en])->all(),
+            'technologies' => DB::table('company_facts')->where('key', 'technology')->where('is_current', true)->whereNotNull('subject')->distinct()->orderBy('subject')->limit(200)->pluck('subject')->all(),
+            'signals' => DB::table('opportunity_signals')->join('opportunity_analyses', 'opportunity_analyses.id', '=', 'opportunity_signals.opportunity_analysis_id')
+                ->where('opportunity_analyses.is_latest', true)->distinct()->orderBy('opportunity_signals.name')->limit(100)->get(['opportunity_signals.code', 'opportunity_signals.name'])->map(fn ($r) => (array) $r)->all(),
+            'services' => DB::table('opportunity_services')->join('opportunity_analyses', 'opportunity_analyses.id', '=', 'opportunity_services.opportunity_analysis_id')
+                ->where('opportunity_analyses.is_latest', true)->distinct()->orderBy('opportunity_services.name')->limit(100)->get(['opportunity_services.code', 'opportunity_services.name'])->map(fn ($r) => (array) $r)->all(),
         ];
     }
 }

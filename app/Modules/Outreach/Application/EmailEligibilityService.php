@@ -25,11 +25,15 @@ class EmailEligibilityService
             contactSource: $contact ? trim($contact->source.($contact->source_reference ? ' — '.$contact->source_reference : '')) : null,
             contactFoundAt: $contact?->created_at,
             contactVerifiedAt: $contact?->verified_at,
+            // Type and origin of the recipient when recorded (phase 3); otherwise derived from the address and the source.
+            countryCode: $draft->company->country ?? $contact?->country_code,
+            recipientType: $contact?->subject_type,
+            sourceType: $contact?->origin,
         ));
 
-        // CC/BCC recipients must be eligible too.
+        // CC/BCC recipients must be eligible too (same company → same country).
         foreach (array_merge($draft->cc ?? [], $draft->bcc ?? []) as $extra) {
-            $r = $this->eligibility->evaluate(new CommunicationContext($extra, $draft->company_id, contactSource: 'cc/bcc'));
+            $r = $this->eligibility->evaluate(new CommunicationContext($extra, $draft->company_id, contactSource: 'manual (cc/bcc)', countryCode: $draft->company->country));
             if (! $r->eligible()) {
                 return new EligibilityResult($r->status, $result->checks, array_merge($result->reasons, ["Additional recipient {$extra} is not eligible."]));
             }

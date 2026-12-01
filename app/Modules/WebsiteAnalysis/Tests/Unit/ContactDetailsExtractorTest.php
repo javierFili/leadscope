@@ -101,6 +101,6 @@ class ContactDetailsExtractorTest extends TestCase
     {
         $page = new FetchedPage('https://x.example', 'https://x.example', 200, ['content-type' => 'application/pdf'], '%PDF', [], false);
 
-        $this->assertSame(['emails' => [], 'vat_number' => null, 'candidate_pages' => []], (new ContactDetailsExtractor)->extract($page));
+        $this->assertSame(['emails' => [], 'vat_number' => null, 'tax_id' => null, 'candidate_pages' => []], (new ContactDetailsExtractor)->extract($page));
     }
 }

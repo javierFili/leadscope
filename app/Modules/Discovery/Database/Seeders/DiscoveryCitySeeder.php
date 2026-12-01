@@ -7,8 +7,9 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Loads the cities of Italy, Spain and Bolivia from Database/Data/cities.csv.gz
- * (GeoNames cities500 + Bolivian administrative seats, local names, CC BY 4.0).
+ * Loads the cities of Latin America (BO, AR, BR, CL, CO, EC, MX, PY, PE, UY, VE and Central
+ * America), Italy and Spain from Database/Data/cities.csv.gz
+ * (GeoNames cities500 downloaded 2026-12-01 + Bolivian administrative seats, local names, CC BY 4.0).
  * Idempotent: rows are upserted by geoname_id, so it can be re-run safely.
  */
 class DiscoveryCitySeeder extends Seeder

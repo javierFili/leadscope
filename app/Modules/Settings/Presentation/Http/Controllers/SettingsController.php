@@ -22,17 +22,21 @@ class SettingsController extends Controller
             'options' => [
                 'providers' => array_keys(config('discovery.providers')),
                 'models' => config('anthropic.available_models'),
+                'llm_providers' => config('llm.providers'),
+                'llm_tiers' => config('llm.tiers'),
+                'currencies' => SettingsDefinition::CURRENCIES,
                 'categories' => array_map(fn ($l) => __($l), config('discovery.categories')),
                 'countries' => array_map(fn ($l) => __($l), config('discovery.countries')),
                 'languages' => array_map(fn ($l) => __($l), config('discovery.languages')),
                 'psi_categories' => ['PERFORMANCE', 'ACCESSIBILITY', 'BEST_PRACTICES', 'SEO'],
-                'timezones' => ['Europe/Rome', 'Europe/Madrid', 'Europe/Paris', 'Europe/Berlin', 'Europe/London', 'UTC'],
+                'timezones' => ['America/La_Paz', 'America/Lima', 'America/Bogota', 'America/Santiago', 'America/Argentina/Buenos_Aires', 'America/Sao_Paulo', 'America/Asuncion', 'America/Montevideo', 'America/Guayaquil', 'America/Caracas', 'America/Mexico_City', 'Europe/Madrid', 'Europe/Rome', 'UTC'],
             ],
             // Only whether secrets are set — never their values.
             'secrets' => [
                 'GOOGLE_PLACES_API_KEY' => filled(config('google_places.api_key')),
                 'PAGESPEED_API_KEY' => filled(config('pagespeed.api_key')),
                 'ANTHROPIC_API_KEY' => filled(config('anthropic.api_key')),
+                'DEEPSEEK_API_KEY' => filled(config('deepseek.api_key')),
                 'MAIL_PASSWORD' => filled(config('mail.mailers.smtp.password')),
             ],
             'mail' => ['mailer' => config('mail.default'), 'host' => config('mail.mailers.smtp.host'), 'port' => config('mail.mailers.smtp.port'), 'from' => config('mail.from.address')],

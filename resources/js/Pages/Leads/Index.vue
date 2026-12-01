@@ -4,6 +4,7 @@ import { Link } from '@inertiajs/vue3';
 import {
     Plus, RefreshCw, Download, Search, SlidersHorizontal, X, Globe, Mail, Phone, Eye, Ellipsis, ScanSearch, FileText,
     Star, History, ArrowUp, ArrowDown, ArrowUpDown, Building2, ServerCrash, Building, MapPin, Utensils, Target, Contact, Database, Tag,
+    Factory, Cpu, Lightbulb, Briefcase,
 } from 'lucide-vue-next';
 import PageHeader from '@/Components/PageHeader.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
@@ -18,7 +19,7 @@ import { usePermissions } from '@/composables/usePermissions';
 import { useLeadActions } from '@/composables/useLeadActions';
 import { http, apiCall, errorMessage } from '@/utils/http';
 import { fmtRelative, fmtDate } from '@/utils/format';
-import { COMMERCIAL_STATUS, OPPORTUNITY_LEVEL } from '@/utils/labels';
+import { COMMERCIAL_STATUS, LEAD_CATEGORY, SIZE_BAND } from '@/utils/labels';
 import { confirm } from '@/composables/useConfirm';
 import { t } from '@/i18n';
 
@@ -43,7 +44,14 @@ const FILTERS = computed(() => [
     { key: 'area', label: 'Area', icon: MapPin, options: props.filterOptions.areas.map((v) => [v, v]) },
     { key: 'business_category', label: 'Business Category', icon: Utensils, options: props.filterOptions.categories.map((v) => [v, props.categories[v] ?? v]) },
     { key: 'commercial_status', label: 'Commercial Status', icon: Tag, translate: true, options: props.statuses.map((s) => [s.value, s.label]) },
-    { key: 'opportunity', label: 'Opportunity Level', icon: Target, translate: true, options: Object.entries(OPPORTUNITY_LEVEL).map(([k, v]) => [k, v.label]) },
+    { key: 'lead_category', label: 'Lead category', icon: Target, translate: true, options: Object.entries(LEAD_CATEGORY).map(([k, v]) => [k, v.label]) },
+    { key: 'sector', label: 'Sector', icon: Factory, options: (props.filterOptions.sectors ?? []).map((s) => [s.code, s.name]) },
+    { key: 'size_band', label: 'Company size', icon: Building, translate: true, options: Object.entries(SIZE_BAND) },
+    { key: 'min_locations', label: 'Locations', icon: MapPin, translate: true, options: [['2', '2 or more'], ['3', '3 or more'], ['10', '10 or more']] },
+    { key: 'technology', label: 'Technology', icon: Cpu, options: (props.filterOptions.technologies ?? []).map((v) => [v, v]) },
+    { key: 'signal', label: 'Detected need', icon: Lightbulb, options: (props.filterOptions.signals ?? []).map((s) => [s.code, s.name]) },
+    { key: 'service', label: 'Service we can offer', icon: Briefcase, options: (props.filterOptions.services ?? []).map((s) => [s.code, s.name]) },
+    { key: 'email_type', label: 'Email type', icon: Mail, translate: true, options: [['verified', 'Verified email'], ['published', 'Published by the company'], ['provider', 'From a provider']] },
     { key: 'contact', label: 'Contact Availability', icon: Contact, translate: true, options: [['email', 'Has email'], ['phone', 'Has phone'], ['none', 'No contact data']] },
     { key: 'source', label: 'Data Source', icon: Database, options: props.filterOptions.sources.map((v) => [v, v]) },
 ]);
@@ -52,7 +60,8 @@ const FILTERS = computed(() => [
 const initial = Array.isArray(props.initialFilters) ? {} : { ...props.initialFilters };
 const state = reactive({
     search: initial.search ?? '',
-    filters: Object.fromEntries(['country', 'city', 'area', 'business_category', 'commercial_status', 'opportunity', 'contact', 'source', 'has_website']
+    filters: Object.fromEntries(['country', 'city', 'area', 'business_category', 'commercial_status', 'opportunity', 'contact', 'source', 'has_website',
+        'lead_category', 'sector', 'size_band', 'min_locations', 'technology', 'signal', 'service', 'email_type']
         .map((k) => [k, initial[k] ?? ''])),
     sort: typeof initial.sort === 'string' ? initial.sort : (props.preset === 'emailed' ? 'last_email_sent_at' : 'created_at'),
     direction: initial.direction === 'asc' ? 'asc' : 'desc',
@@ -203,7 +212,7 @@ async function runAnalysis(c) { if (await actions.analyze(c)) load(); }
             <th class="d-none d-xxl-table-cell">{{ $t('Website') }}</th>
             <th>{{ $t('Contact') }}</th>
             <th><span class="th-sort" :class="{ 'is-sorted': state.sort === 'website_score' }" @click="sortBy('website_score')">{{ $t('Website Score') }}<component :is="sortIcon('website_score')" /></span></th>
-            <th><span class="th-sort" :class="{ 'is-sorted': state.sort === 'opportunity_score' }" @click="sortBy('opportunity_score')">{{ $t('Opportunity') }}<component :is="sortIcon('opportunity_score')" /></span></th>
+            <th><span class="th-sort" :class="{ 'is-sorted': state.sort === 'lead_score' }" @click="sortBy('lead_score')">{{ $t('Lead Score') }}<component :is="sortIcon('lead_score')" /></span></th>
             <th><span class="th-sort" :class="{ 'is-sorted': state.sort === 'commercial_status' }" @click="sortBy('commercial_status')">{{ $t('Status') }}<component :is="sortIcon('commercial_status')" /></span></th>
             <th v-if="preset === 'emailed'" class="d-none d-xl-table-cell"><span class="th-sort" :class="{ 'is-sorted': state.sort === 'last_email_sent_at' }" @click="sortBy('last_email_sent_at')">{{ $t('Last email sent') }}<component :is="sortIcon('last_email_sent_at')" /></span></th>
             <th v-else class="d-none d-xl-table-cell"><span class="th-sort" :class="{ 'is-sorted': state.sort === 'last_analyzed_at' }" @click="sortBy('last_analyzed_at')">{{ $t('Last Analysis') }}<component :is="sortIcon('last_analyzed_at')" /></span></th>
@@ -248,8 +257,9 @@ async function runAnalysis(c) { if (await actions.analyze(c)) load(); }
             <td><ScorePill :value="c.website_score" /></td>
             <td>
               <span class="d-inline-flex align-items-center gap-2 text-nowrap">
-                <strong v-if="c.opportunity_score !== null" class="tabular">{{ c.opportunity_score }}</strong>
-                <StatusBadge :map="OPPORTUNITY_LEVEL" :value="c.opportunity_level" :dot="false" />
+                <strong v-if="c.lead_score !== null" class="tabular">{{ c.lead_score }}</strong>
+                <StatusBadge v-if="c.lead_category" :map="LEAD_CATEGORY" :value="c.lead_category" :dot="false" />
+                <span v-else class="text-3">—</span>
               </span>
             </td>
             <td><StatusBadge :map="COMMERCIAL_STATUS" :value="c.commercial_status" /></td>

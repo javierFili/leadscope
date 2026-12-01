@@ -7,12 +7,13 @@ use App\Modules\Leads\Domain\DTOs\CompanyData;
 use App\Modules\Leads\Domain\DTOs\DuplicateMatch;
 use App\Modules\Leads\Domain\Enums\MatchClassification;
 use App\Modules\Leads\Domain\Models\Company;
+use App\Modules\Leads\Domain\Models\CompanyLocation;
 use Illuminate\Support\Collection;
 
 /**
  * Classifies a candidate against existing companies.
  *
- *  - ConfirmedMatch: same Google Place ID, or strong combination of signals.
+ *  - ConfirmedMatch: same Google Place ID (of the company or one of its branches), same fiscal id, or strong combination of signals.
  *  - PossibleMatch : some signals match; a human must decide (never auto-merged).
  *  - DifferentCompany
  */
@@ -20,7 +21,7 @@ class DuplicateDetector
 {
     private const PROXIMITY_DEGREES = 0.0025; // ~250 m search box
 
-    public function __construct(private readonly CompanyNormalizer $normalizer) {}
+    public function __construct(private readonly CompanyNormalizer $normalizer, private readonly TaxIdValidator $taxIds) {}
 
     public function find(CompanyData $candidate, ?int $ignoreCompanyId = null): DuplicateMatch
     {
@@ -29,6 +30,21 @@ class DuplicateDetector
                 ->when($ignoreCompanyId, fn ($q) => $q->whereKeyNot($ignoreCompanyId))->first();
             if ($byPlace) {
                 return new DuplicateMatch(MatchClassification::ConfirmedMatch, $byPlace, 100, [Translatable::make('Same Google Place ID')]);
+            }
+            // A known branch of a company (company_locations) is the same company.
+            $byLocation = Company::query()->whereIn('id', CompanyLocation::query()->where('google_place_id', $candidate->googlePlaceId)->select('company_id'))
+                ->when($ignoreCompanyId, fn ($q) => $q->whereKeyNot($ignoreCompanyId))->first();
+            if ($byLocation) {
+                return new DuplicateMatch(MatchClassification::ConfirmedMatch, $byLocation, 100, [Translatable::make('Same Google Place ID (branch)')]);
+            }
+        }
+
+        if ($candidate->taxId && $candidate->country) {
+            $tax = $this->taxIds->normalize($candidate->country, $candidate->taxId);
+            $byTax = $tax ? Company::query()->where('country', strtoupper($candidate->country))->where('tax_id', $tax['value'])
+                ->when($ignoreCompanyId, fn ($q) => $q->whereKeyNot($ignoreCompanyId))->first() : null;
+            if ($byTax) {
+                return new DuplicateMatch(MatchClassification::ConfirmedMatch, $byTax, 100, [Translatable::make('Same fiscal id (:type :value)', ['type' => $tax['type'], 'value' => $tax['value']])]);
             }
         }
 
@@ -55,7 +71,7 @@ class DuplicateDetector
             $reasons[] = Translatable::make('Same website domain (:domain)', ['domain' => $domain]);
         }
 
-        $phone = $this->normalizer->normalizePhone($candidate->phone, $candidate->country ?? $company->country ?? 'IT');
+        $phone = $this->normalizer->normalizePhone($candidate->phone, $candidate->country ?? $company->country);
         $phoneMatch = $phone && $phone === $company->phone_normalized;
         if ($phoneMatch) {
             $score += 40;
@@ -104,7 +120,7 @@ class DuplicateDetector
     private function candidates(CompanyData $candidate, ?int $ignoreCompanyId): Collection
     {
         $domain = $this->normalizer->extractDomain($candidate->website);
-        $phone = $this->normalizer->normalizePhone($candidate->phone, $candidate->country ?? 'IT');
+        $phone = $this->normalizer->normalizePhone($candidate->phone, $candidate->country);
         $name = $this->normalizer->normalizeName($candidate->name);
         $firstToken = strtok($name, ' ') ?: $name;
 

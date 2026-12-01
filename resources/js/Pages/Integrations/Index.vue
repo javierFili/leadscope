@@ -3,12 +3,13 @@ import { ref } from 'vue';
 import { Plug, CircleCheck, CircleX, KeyRound, Activity, PlugZap } from 'lucide-vue-next';
 import PageHeader from '@/Components/PageHeader.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
+import CostsPanel from '@/Components/integrations/CostsPanel.vue';
 import { useBreadcrumbs } from '@/composables/useBreadcrumbs';
 import { apiCall } from '@/utils/http';
 import { fmtRelative, fmtNumber, fmtDuration } from '@/utils/format';
 import { t } from '@/i18n';
 
-defineProps({ integrations: Array, recentLogs: Array });
+defineProps({ integrations: Array, recentLogs: Array, costs: Object, canManageCosts: Boolean, budgetScopes: Array });
 useBreadcrumbs(() => [{ label: t('System') }, { label: t('Integrations') }]);
 const testing = ref(null);
 const results = ref({});
@@ -18,11 +19,12 @@ async function test(key) {
     results.value[key] = r ? { ok: true, message: r.message } : { ok: false };
     testing.value = null;
 }
-const UNIT = { request: 'requests', input_tokens: 'input tokens', output_tokens: 'output tokens' };
+const UNIT = { request: 'requests', input_tokens: 'input tokens', output_tokens: 'output tokens', cache_read_tokens: 'cached input tokens' };
 </script>
 
 <template>
   <PageHeader :title="$t('Integrations')" :subtitle="$t('Status of external providers. Credentials live only in .env and are never displayed.')" />
+  <CostsPanel v-if="costs" :costs="costs" :can-manage="canManageCosts" :scopes="budgetScopes" />
   <div class="row g-3">
     <div v-for="i in integrations" :key="i.key" class="col-xl-6">
       <div class="card h-100">

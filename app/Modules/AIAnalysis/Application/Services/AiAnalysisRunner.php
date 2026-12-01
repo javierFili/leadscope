@@ -10,11 +10,13 @@ use App\Modules\AIAnalysis\Events\AiAnalysisCompleted;
 use App\Modules\Core\Application\Services\ActivityLogger;
 use App\Modules\Core\Application\Services\ProcessTracker;
 use App\Modules\Core\Domain\Models\TrackedProcess;
+use App\Modules\Integrations\Application\UsageContext;
 use App\Modules\Integrations\Domain\Contracts\StructuredGeneratorInterface;
 use App\Modules\Integrations\Domain\DTOs\StructuredGenerationRequest;
 use App\Modules\Integrations\Domain\DTOs\StructuredGenerationResult;
 use App\Modules\Integrations\Domain\Exceptions\IntegrationException;
 use App\Modules\Integrations\Domain\Exceptions\ProviderResponseException;
+use App\Modules\Integrations\Domain\Models\ProviderUsageLog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -30,6 +32,7 @@ class AiAnalysisRunner
         private readonly StructuredGeneratorInterface $generator,
         private readonly ProcessTracker $tracker,
         private readonly ActivityLogger $activity,
+        private readonly UsageContext $usageContext,
     ) {}
 
     public function run(AiAnalysis $ai, ?TrackedProcess $process): void
@@ -37,6 +40,12 @@ class AiAnalysisRunner
         if ($ai->status->isFinished()) {
             return;
         }
+        // Every provider call made for this analysis is attributed to it (cost per company / analysis / tier).
+        $this->usageContext->within($ai->company_id, $ai->id, $ai->tier, fn () => $this->execute($ai, $process));
+    }
+
+    private function execute(AiAnalysis $ai, ?TrackedProcess $process): void
+    {
         $definition = $this->definitions->get($ai->type->value);
         $prompt = $this->definitions->register($definition);
         $package = $this->evidence->build($ai->company, $ai->websiteAnalysis);
@@ -54,6 +63,7 @@ class AiAnalysisRunner
             prompt: $definition->buildUserPrompt($package, $context),
             schema: $definition->schema(),
             operation: $ai->type->value,
+            tier: $ai->tier,
         ));
 
         $checked = $definition->postValidate($result->data, $package, $context);
@@ -86,6 +96,7 @@ class AiAnalysisRunner
                 'status' => AiAnalysisStatus::Completed, 'model' => $result->model, 'input_tokens' => $usage['input'],
                 'output_tokens' => $usage['output'], 'stop_reason' => $result->stopReason, 'served_by_fallback' => $result->servedByFallback,
                 'duration_ms' => $usage['duration'], 'finished_at' => now(), 'error_message' => null,
+                'estimated_cost_usd' => ProviderUsageLog::query()->where('ai_analysis_id', $ai->id)->sum('estimated_cost_usd'),
             ]);
         });
 
@@ -120,6 +131,7 @@ class AiAnalysisRunner
                 prompt: $definition->buildRefinementPrompt($package, $context, $firstChecked['result']),
                 schema: $definition->schema(),
                 operation: $definition->type().'_refinement',
+                tier: $this->usageContext->current()['tier'],
             ));
         } catch (IntegrationException $e) {
             return $fallback($e->getMessage());

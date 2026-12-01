@@ -32,6 +32,11 @@ class CompanyDetailResource extends CompanyResource
                 'purged_at' => $s->purged_at?->toIso8601String(),
             ]),
             'assignee' => $this->assignee?->only(['id', 'name']),
+            'locations' => $this->locations->map(fn ($l) => [
+                'id' => $l->id, 'label' => $l->label, 'formatted_address' => $l->formatted_address, 'city' => $l->city, 'region' => $l->region,
+                'country' => $l->country, 'phone' => $l->phone, 'source' => $l->source, 'is_headquarters' => $l->is_headquarters,
+                'fetched_at' => $l->fetched_at?->toIso8601String(), 'expires_at' => $l->expires_at?->toIso8601String(),
+            ]),
         ];
     }
 }

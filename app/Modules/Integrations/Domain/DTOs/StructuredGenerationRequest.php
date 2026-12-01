@@ -13,5 +13,15 @@ final class StructuredGenerationRequest
         public readonly ?string $model = null,
         public readonly ?int $maxTokens = null,
         public readonly ?string $effort = null,
+        // Analysis tier (basic|standard|deep, config/llm.php); resolved by LlmGateway into model/effort/max tokens.
+        public readonly ?string $tier = null,
+        // Reasoning on/off for providers that allow it (DeepSeek). Null = provider default.
+        public readonly ?bool $thinking = null,
     ) {}
+
+    /** @param array<string, mixed> $overrides */
+    public function with(array $overrides): self
+    {
+        return new self(...array_merge(get_object_vars($this), $overrides));
+    }
 }

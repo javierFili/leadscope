@@ -160,6 +160,7 @@ class OpportunityAnalysisTest extends TestCase
     public function test_api_latest_history_compliance_and_list_sorting(): void
     {
         $this->actingAsRole(Role::Analyst);
+        $this->allowContact('IT');
         $company = $this->poorSiteAnalyzed();
         $other = Company::factory()->withoutWebsite()->create(['business_category' => 'restaurant']);
         app(OpportunityAnalysisService::class)->recalculate($other);

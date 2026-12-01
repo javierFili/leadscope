@@ -2,6 +2,7 @@
 
 use App\Modules\Leads\Presentation\Http\Controllers\Api\CompanyApiController;
 use App\Modules\Leads\Presentation\Http\Controllers\Api\CompanyDetailsApiController;
+use App\Modules\Leads\Presentation\Http\Controllers\Api\CompanyPeopleApiController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('companies', [CompanyApiController::class, 'index'])->name('companies.index');
@@ -20,3 +21,8 @@ Route::patch('companies/{company}/contacts/{contact}/verify', [CompanyDetailsApi
 Route::delete('companies/{company}/contacts/{contact}', [CompanyDetailsApiController::class, 'destroyContact'])->name('companies.contacts.destroy');
 Route::get('companies/{company}/processes', [CompanyDetailsApiController::class, 'processes'])->name('companies.processes');
 Route::get('companies/{company}/history', [CompanyDetailsApiController::class, 'history'])->name('companies.history');
+Route::get('companies/{company}/people', [CompanyPeopleApiController::class, 'index'])->name('companies.people.index');
+Route::post('companies/{company}/people', [CompanyPeopleApiController::class, 'store'])->name('companies.people.store');
+Route::patch('companies/{company}/people/{person}', [CompanyPeopleApiController::class, 'update'])->name('companies.people.update');
+Route::delete('companies/{company}/people/{person}', [CompanyPeopleApiController::class, 'destroy'])->name('companies.people.destroy');
+Route::post('companies/{company}/people/{person}/channels', [CompanyPeopleApiController::class, 'storeChannel'])->name('companies.people.channels.store');

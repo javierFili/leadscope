@@ -58,6 +58,7 @@ class OutreachPageController extends Controller
                 'signature_html' => settings('email.signature_html'),
             ],
             'branding' => collect(app(EmailBranding::class)->get())->except('logo_path')->all(),
+            'senderMissing' => app(EmailBranding::class)->missingSenderDetails(),
             'mailer' => config('mail.default'),
             'requireReview' => (bool) settings('email.require_review', true),
             'requireLegalBasis' => (bool) settings('email.require_legal_basis', config('compliance.require_legal_basis')),

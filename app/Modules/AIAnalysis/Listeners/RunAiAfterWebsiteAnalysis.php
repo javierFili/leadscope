@@ -14,7 +14,7 @@ class RunAiAfterWebsiteAnalysis
 
     public function handle(WebsiteAnalysisCompleted $event): void
     {
-        if (! settings('ai.auto_run_after_website_analysis', true) || ! $this->generator->isConfigured()) {
+        if (! settings('ai.auto_run_after_website_analysis', false) || ! $this->generator->isConfigured()) {
             return;
         }
         try {

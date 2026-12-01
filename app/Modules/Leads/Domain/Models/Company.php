@@ -32,6 +32,9 @@ class Company extends Model
         'last_analyzed_at' => 'datetime',
         'last_email_sent_at' => 'datetime',
         'vat_found_at' => 'datetime',
+        'size_confidence' => 'float',
+        'locations_count' => 'integer',
+        'lead_score' => 'integer',
     ];
 
     public function sources(): HasMany
@@ -42,6 +45,21 @@ class Company extends Model
     public function contacts(): HasMany
     {
         return $this->hasMany(CompanyContact::class);
+    }
+
+    public function locations(): HasMany
+    {
+        return $this->hasMany(CompanyLocation::class)->orderByDesc('is_headquarters')->orderBy('city');
+    }
+
+    public function people(): HasMany
+    {
+        return $this->hasMany(CompanyPerson::class)->orderBy('full_name');
+    }
+
+    public function group(): BelongsTo
+    {
+        return $this->belongsTo(CompanyGroup::class, 'group_id');
     }
 
     public function notes(): HasMany

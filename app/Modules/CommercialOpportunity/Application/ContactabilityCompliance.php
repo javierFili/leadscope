@@ -28,6 +28,7 @@ class ContactabilityCompliance
         $result = $this->eligibility->evaluate(new CommunicationContext(
             $email, $company->id, contactSource: $contact?->source ?? ($company->email ? 'company_file' : null),
             contactFoundAt: $contact?->created_at, contactVerifiedAt: $contact?->verified_at,
+            countryCode: $company->country ?? $contact?->country_code, recipientType: $contact?->subject_type, sourceType: $contact?->origin,
         ));
 
         return ['email' => $email] + EligibilityResult::translate($result->toArray());

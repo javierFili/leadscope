@@ -4,6 +4,8 @@ namespace App\Modules\Dashboard\Application;
 
 use App\Modules\Core\Domain\Models\ActivityLog;
 use App\Modules\Core\Domain\Models\TrackedProcess;
+use App\Modules\Crm\Domain\Enums\DealStage;
+use App\Modules\Crm\Domain\Models\Deal;
 use App\Modules\Leads\Domain\Models\Company;
 use App\Modules\Outreach\Domain\Models\EmailDelivery;
 use App\Modules\Outreach\Domain\Models\EmailDraft;
@@ -46,7 +48,8 @@ class DashboardMetrics
                 'total_companies' => ['value' => $companies()->count(), 'delta' => null],
                 'new_leads' => ['value' => $newNow, 'delta' => $delta($newNow, $newPrev)],
                 'websites_analyzed' => ['value' => $analyzedNow, 'delta' => $delta($analyzedNow, $analyzedPrev), 'total' => $companies()->whereNotNull('last_analyzed_at')->count()],
-                'high_opportunities' => ['value' => $companies()->where('opportunity_score', '>=', $levels['high'])->count(), 'delta' => null],
+                'high_opportunities' => ['value' => $companies()->where('opportunity_score', '>=', $levels['high'])->count(), 'delta' => null], // legacy (API only)
+                'high_leads' => ['value' => $companies()->whereIn('lead_category', ['strategic', 'high'])->count(), 'delta' => null],
                 'reports_generated' => ['value' => $reportsNow, 'delta' => $delta($reportsNow, $reportsPrev)],
                 'pending_emails' => ['value' => $inCompanies(EmailDraft::query()->whereIn('status', ['pending_review', 'approved', 'eligible_for_sending', 'queued']))->count(), 'delta' => null],
             ],
@@ -65,10 +68,13 @@ class DashboardMetrics
                 'low' => $companies()->where('opportunity_score', '<', $levels['medium'])->count(),
                 'pending' => $companies()->whereNull('opportunity_score')->count(),
             ],
+            'lead_distribution' => collect(['strategic', 'high', 'medium', 'low', 'insufficient_data'])->mapWithKeys(fn ($c) => [$c => $companies()->where('lead_category', $c)->count()])
+                ->put('pending', $companies()->whereNull('lead_category')->count())->all(),
             'website_score_distribution' => collect([[0, 19], [20, 39], [40, 59], [60, 79], [80, 100]])->map(fn ($r) => [
                 'label' => "{$r[0]}–{$r[1]}", 'value' => $companies()->whereBetween('website_score', $r)->count(),
             ])->all(),
             'funnel' => $this->funnel($companies, $city),
+            'crm' => $this->crm($city),
             'assessments' => app(AssessmentMetrics::class)->build($from, $city),
         ];
     }
@@ -87,6 +93,34 @@ class DashboardMetrics
             ['label' => 'Contacted', 'value' => EmailDelivery::query()->join('email_drafts', 'email_drafts.id', '=', 'email_deliveries.email_draft_id')
                 ->where('email_deliveries.status', 'sent')->whereIn('email_drafts.company_id', $companyIds())->distinct()->count('email_drafts.company_id')],
             ['label' => 'Converted', 'value' => $companies()->where('commercial_status', 'converted')->count()],
+        ];
+    }
+
+    /**
+     * CRM funnel: deals that ever reached each stage (from the stage history), plus outcomes.
+     * Amounts are grouped by currency because different currencies are never added together.
+     *
+     * @return array<string, mixed>
+     */
+    private function crm(?string $city): array
+    {
+        $deals = fn () => Deal::query()->when($city, fn ($q) => $q->whereHas('company', fn ($c) => $c->where('city', $city)));
+        $reached = DB::table('deal_stage_history')->whereIn('deal_id', $deals()->select('id'))->where('to_stage', '!=', DealStage::Lost->value)
+            ->select('deal_id', 'to_stage')->get()->groupBy('deal_id')
+            ->map(fn ($rows) => $rows->max(fn ($r) => DealStage::from($r->to_stage)->position()));
+        $funnel = [];
+        foreach ([...DealStage::open(), DealStage::Won] as $stage) {
+            $funnel[] = ['stage' => $stage->value, 'label' => $stage->label(), 'value' => $reached->filter(fn ($p) => $p >= $stage->position())->count()];
+        }
+
+        return [
+            'funnel' => $funnel,
+            'open' => $deals()->open()->count(),
+            'won' => $deals()->where('stage', DealStage::Won->value)->count(),
+            'lost' => $deals()->where('stage', DealStage::Lost->value)->count(),
+            'won_amount' => $deals()->where('stage', DealStage::Won->value)->whereNotNull('won_amount')->selectRaw('currency, SUM(won_amount) total')->groupBy('currency')->pluck('total', 'currency')->map(fn ($v) => (float) $v)->all(),
+            'pipeline_amount' => $deals()->open()->whereNotNull('estimated_amount')->selectRaw('currency, SUM(estimated_amount) total')->groupBy('currency')->pluck('total', 'currency')->map(fn ($v) => (float) $v)->all(),
+            'lost_reasons' => $deals()->where('stage', DealStage::Lost->value)->selectRaw('lost_reason, COUNT(*) n')->groupBy('lost_reason')->pluck('n', 'lost_reason')->map(fn ($v) => (int) $v)->all(),
         ];
     }
 

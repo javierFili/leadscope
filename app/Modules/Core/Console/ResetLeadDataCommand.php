@@ -25,7 +25,8 @@ class ResetLeadDataCommand extends Command
 
     /** Tables wiped, grouped for the summary. Order is irrelevant (FK checks are disabled while truncating). */
     public const TABLES = [
-        'Leads' => ['companies', 'company_contacts', 'company_favorites', 'company_notes', 'company_sources', 'company_status_history'],
+        'Leads' => ['companies', 'company_contacts', 'company_favorites', 'company_notes', 'company_sources', 'company_status_history', 'company_locations', 'company_groups'],
+        'Company intelligence' => ['company_facts'],
         'Discovery' => ['discovery_runs', 'discovery_queries', 'discovery_results'],
         'Website analysis' => ['website_analyses', 'website_analysis_runs', 'website_audits', 'website_findings', 'website_metrics'],
         'Technical assessment' => ['assessments', 'assessment_analyzer_runs', 'assessment_findings'],
@@ -34,6 +35,7 @@ class ResetLeadDataCommand extends Command
         'Scoring' => ['score_results', 'score_factors'],
         'Reports' => ['reports', 'report_versions'],
         'Emails' => ['email_drafts', 'email_draft_versions', 'email_approvals', 'email_attachments', 'email_deliveries', 'email_delivery_events'],
+        'CRM' => ['deals', 'deal_stage_history', 'crm_activities', 'meetings', 'proposals', 'communications'],
         'Activity & processes' => ['activity_logs', 'tracked_processes', 'jobs', 'failed_jobs', 'job_batches'],
     ];
 

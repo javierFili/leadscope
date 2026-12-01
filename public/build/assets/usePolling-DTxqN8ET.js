@@ -1,1 +1,0 @@
-import{E as e}from"./createLucideIcon-BvBpvST_.js";function t(t,{interval:n=3e3,shouldContinue:r=()=>!0}={}){let i=null,a=!1,o=async()=>{if(!a){try{await t()}catch{}!a&&r()&&(i=setTimeout(o,n))}},s=()=>{a=!1,clearTimeout(i),i=setTimeout(o,n)},c=()=>{a=!0,clearTimeout(i)};return e(c),{start:s,stop:c}}export{t};

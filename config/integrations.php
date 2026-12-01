@@ -40,6 +40,11 @@ return [
             'module' => 'WebsiteAnalysis',
             'env' => ['PAGESPEED_API_KEY' => 'pagespeed.api_key'],
         ],
+        'deepseek' => [
+            'label' => 'DeepSeek API',
+            'module' => 'AIAnalysis',
+            'env' => ['DEEPSEEK_API_KEY' => 'deepseek.api_key'],
+        ],
         'anthropic' => [
             'label' => 'Anthropic Claude API',
             'module' => 'AIAnalysis',
